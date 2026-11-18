@@ -1904,6 +1904,7 @@ int main(int argc, char **argv) {
                     "machine\n", (double)node.ram_reserve_bytes / 1e9);
     fprintf(stderr, "[segment-node] admission: one engine team · FIFO queue "
                     "%u · %u ms deadline\n", run_queue, run_wait_ms);
+    uint64_t request_mask = lmb_backend_segment_request(backend_mask, getenv("LUMABRI_SEGMENT_GPU"), engine_id);
     ColiSegmentEngineOptions options = {
         .struct_size = sizeof options,
         .model_dir = model_dir,
@@ -1911,7 +1912,7 @@ int main(int argc, char **argv) {
         .layer_end = end,
         .context_tokens = context,
         .memory_limit_bytes = process_limit,
-        .backend_mask = lmb_backend_segment_request(backend_mask, getenv("LUMABRI_SEGMENT_GPU"), engine_id),
+        .backend_mask = request_mask,
     };
     char error[256] = "";
     if (coli_segment_engine_open(engine_id, &options, &node.engine,
@@ -1979,6 +1980,18 @@ int main(int argc, char **argv) {
         fprintf(stderr, "[segment-node] engine memory charge %.1f GB exhausted the "
                         "%.1f GB process budget before opening sessions\n",
                 (double)engine_charge / 1e9, (double)process_limit / 1e9);
+#ifdef LMB_SEGMENT_CUDA
+        if (node.cap.flags & LMB_SEG_CAP_CUDA) {
+            /* The CUDA runtime and driver keep host memory of their own, and
+             * the approved RAM budget is not raised for the card. Start again
+             * without it: a fresh process, so nothing of the card stays. */
+            fprintf(stderr, "[segment-node] CUDA not used: its host memory does not fit beside "
+                            "this range in the approved budget; starting again on the CPU\n");
+            fflush(NULL);
+            if (!setenv("LUMABRI_SEGMENT_GPU", "off", 1)) execv("/proc/self/exe", argv);
+            fprintf(stderr, "[segment-node] cannot start again: %s\n", strerror(errno));
+        }
+#endif
         if (auto_range)
             (void)auto_range_release(tracker, model, name, engine_id,
                                      resolved_model_root);

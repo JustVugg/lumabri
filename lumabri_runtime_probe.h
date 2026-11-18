@@ -4,6 +4,7 @@
 #define LUMABRI_RUNTIME_PROBE_H
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
@@ -84,6 +85,11 @@ static int lmb_runtime_thread_capacity(const char *binary, unsigned *capacity) {
     if (end != reply + used - 1 || !value || value > 256) return -1;
     *capacity = (unsigned)value;
     return 0;
+}
+
+/* The engines whose Segment can compute on a CUDA card. */
+static inline int lmb_backend_cuda_engine(const char *engine_id) {
+    return engine_id && (!strcmp(engine_id, "qwen36") || !strcmp(engine_id, "qwen38"));
 }
 
 /* 1 when the installed Segment runtime links the CUDA tier. A runtime that

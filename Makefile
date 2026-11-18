@@ -1059,6 +1059,9 @@ ENGINE_MEMORY_FLAGS = -include $(HYBRID_ROOT)/src/runtime/lumabri_engine_memory_
 # code and needs no toolkit. See docs/HOUSEHOLD_BACKENDS.md.
 CUDA ?= 0
 CUDA_HOME ?= /usr/local/cuda
+# native builds for the card in this computer; portable builds for every
+# supported card and needs no card, as on a build server.
+CUDA_ARCH ?= native
 CUDA_ENGINE_OBJS = backend_cuda.o cuda_chain.o cu_xb.o cu_tier.o qwen36_tier.o
 SEGMENT_GPU_FLAGS =
 ifeq ($(CUDA),1)
@@ -1091,7 +1094,7 @@ segment-options-force:
 # An installed libomp or changed build flags must invalidate both the runtime
 # archive and its bridge, without requiring users to discover make -B.
 build/segment-options: segment-options-force tools/update_build_stamp.py
-	python3 tools/update_build_stamp.py $@ '$(CC)' '$(CPPFLAGS)' '$(CFLAGS)' '$(OMP_FLAGS)' '$(OMP_LIBS)' '$(abspath $(ENGINE))' '$(ENGINE_CPU_FLAGS)' '$(ENGINE_MEMORY_FLAGS)' 'CUDA=$(CUDA)' '$(CUDA_HOME)'
+	python3 tools/update_build_stamp.py $@ '$(CC)' '$(CPPFLAGS)' '$(CFLAGS)' '$(OMP_FLAGS)' '$(OMP_LIBS)' '$(abspath $(ENGINE))' '$(ENGINE_CPU_FLAGS)' '$(ENGINE_MEMORY_FLAGS)' 'CUDA=$(CUDA)' '$(CUDA_HOME)' '$(CUDA_ARCH)'
 
 # Track every copied adapter/header/build input, including new upstream files,
 # deletions and preserved-mtime edits. This reads sources only, never weights.
@@ -1108,6 +1111,7 @@ $(HYBRID_ENGINE_DIR)/.prepared: Makefile build/segment-options build/segment-sou
 	python3 engine_patches/deepseek_v4_p2p.py $(ENGINE)/deepseek_v4.c $(HYBRID_ENGINE_DIR)/deepseek_v4.c
 	python3 tools/prepare_resident_adapters.py --copy $(HYBRID_ENGINE_DIR)
 	python3 tools/prepare_cuda_segment.py $(HYBRID_ENGINE_DIR)/qwen36.c
+	python3 tools/prepare_cuda_segment.py $(HYBRID_ENGINE_DIR)/qwen38.c
 	touch $@
 
 build/segment_hybrid_bridge.o: build/segment-options lumi_v4_bridge.c $(HYBRID_PATCH_INPUTS)
@@ -1134,12 +1138,15 @@ $(COLIBRI_SEGMENT_LIB): $(HYBRID_ENGINE_DIR)/.prepared build/segment_hybrid_brid
 		CFLAGS='-O2 $(ENGINE_CPU_FLAGS) $(CPPFLAGS) $(OMP_FLAGS) $(ENGINE_MEMORY_FLAGS) -pthread -I$(HYBRID_ROOT) -include $(HYBRID_ROOT)/lumi_v4_ext.h -DLUMABRI_P2P -DLUMIBRI_P2P' \
 		segment-edge-library
 ifeq ($(CUDA),1)
-	env -u MAKEFLAGS $(MAKE) -C $(HYBRID_ENGINE_DIR) MAKEOVERRIDES= CUDA=1 CUDA_HOME='$(CUDA_HOME)' \
+	env -u MAKEFLAGS $(MAKE) -C $(HYBRID_ENGINE_DIR) MAKEOVERRIDES= CUDA=1 CUDA_HOME='$(CUDA_HOME)' CUDA_ARCH='$(CUDA_ARCH)' \
 		NVCC='$(CUDA_HOME)/bin/nvcc' $(CUDA_ENGINE_OBJS)
 	cd $(HYBRID_ENGINE_DIR) && $(CC) -O2 $(ENGINE_CPU_FLAGS) $(CPPFLAGS) $(OMP_FLAGS) $(ENGINE_MEMORY_FLAGS) -pthread \
 		-I$(HYBRID_ROOT) -include $(HYBRID_ROOT)/lumi_v4_ext.h -DLUMABRI_P2P -DLUMIBRI_P2P -include pthread.h \
 		-DCOLI_SEGMENT_ADAPTER -DCOLI_EDGE_ADAPTER -DQWEN36_NO_MAIN -DCOLI_CUDA -c qwen36.c -o build/segment/qwen36.o
-	$(AR) rcs $@ $(HYBRID_ENGINE_DIR)/build/segment/qwen36.o
+	cd $(HYBRID_ENGINE_DIR) && $(CC) -O2 $(ENGINE_CPU_FLAGS) $(CPPFLAGS) $(OMP_FLAGS) $(ENGINE_MEMORY_FLAGS) -pthread \
+		-I$(HYBRID_ROOT) -include $(HYBRID_ROOT)/lumi_v4_ext.h -DLUMABRI_P2P -DLUMIBRI_P2P -include pthread.h \
+		-DCOLI_SEGMENT_ADAPTER -DCOLI_EDGE_ADAPTER -DQWEN38_NO_MAIN -DCOLI_CUDA -c qwen38.c -o build/segment/qwen38.o
+	$(AR) rcs $@ $(HYBRID_ENGINE_DIR)/build/segment/qwen36.o $(HYBRID_ENGINE_DIR)/build/segment/qwen38.o
 	rm -f $(COLIBRI_SEGMENT_CUDA_LIB)
 	$(AR) rcs $(COLIBRI_SEGMENT_CUDA_LIB) $(addprefix $(HYBRID_ENGINE_DIR)/,$(CUDA_ENGINE_OBJS))
 endif

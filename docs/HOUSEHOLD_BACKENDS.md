@@ -21,12 +21,12 @@ All pinned upstream Edge/Segment adapters support CPU execution, and the CPU
 policy above stays the only memory contract: every assigned weight is resident
 in RAM and the reservation a donor approves is a RAM reservation.
 
-## CUDA acceleration of a Qwen3.6 range
+## CUDA acceleration of a Qwen3.6 or Qwen3.8 range
 
 A runtime built with `make CUDA=1` (Linux, NVIDIA toolkit at `CUDA_HOME`,
 default `/usr/local/cuda`) links the engine's own CUDA expert tier into
-`segment_node`. A donor that runs such a runtime computes its Qwen3.6 range on
-the card:
+`segment_node`. A donor that runs such a runtime computes its Qwen3.6 or
+Qwen3.8 range on the card:
 
 - the weights are loaded into RAM exactly as planned and approved, and the
   routed experts and the dense trunk of the assigned layers are also copied to
@@ -34,6 +34,12 @@ the card:
   computed on the CPU from the RAM copy;
 - the plan, the reservation and the approval screen do not change, and VRAM is
   not planned or reserved: it is used when free and not required;
+- the CUDA runtime and driver keep host memory of their own (measured: about
+  1.2 GB) and the approved RAM budget is not raised for them. A Segment whose
+  range fills its budget finds that out after loading, logs `CUDA not used`
+  and starts again on the CPU by itself; it loads its weights twice;
+- a Qwen3.8 layer whose experts are in a format the card's kernels do not take
+  is computed on the CPU, the other layers of the range on the card;
 - the chat host's Edge stays on the CPU;
 - the Segment logs
   `backend policy=cpu adapter_mask=0x300 (resident in RAM, computing on CUDA)`
@@ -57,9 +63,20 @@ card) and a second, CPU-only computer 55 to 70 ms away (layers 0 to 11, chat
 host): 192 ms per token, against 280 ms for a comparable split with both on
 the CPU. Not measured: other cards, several cards, Windows.
 
+Qwen3.8 (Flash-Next GGUF, IQ2_XS): the tier starts for a 29-layer range (28
+layers' experts and the dense matrices on the card, one layer on the CPU), but
+no generation has been measured with it. On the two computers available the
+model only fits when that range fills the donor's budget: the Segment started
+again on the CPU by itself and the household answered at about 0.56 s per
+token, as without a card.
 
-Limits: Qwen3.6 only (`qwen36` engine; OLMoE, Qwen3.8 and the other families
-stay on the CPU); Metal, HIP and Vulkan household
+`CUDA_ARCH=portable` builds for every supported card and needs no card on the
+build computer; the default, `native`, builds for the card that is present.
+
+
+Limits: Qwen3.6 and Qwen3.8 only (`qwen36`, `qwen38` engines; OLMoE and the
+other families stay on the CPU); the engine's whole-model chain on the card is
+not used by a Segment; Metal, HIP and Vulkan household
 execution are not implemented or advertised.
 
 Regression coverage includes strict policy parsing, rejected/mixed backend

@@ -19,6 +19,14 @@ a tag stay under Unreleased until a new tag is created.
   units, are compiled with the same CPU flags as the engine library, so a
   test compares two builds of the same arithmetic. Link recipes name the math
   library, which a recent GCC no longer supplies by inlining.
+- A CUDA runtime also starts the engine's expert tier for a Qwen3.8 range. A
+  layer whose experts are in a format the card does not compute stays on the
+  CPU instead of switching the card off for the whole range. A Segment
+  whose range fills the approved RAM budget has no room for the CUDA
+  runtime's own host memory: it now says so and starts again on the CPU by
+  itself, where before it loaded everything and then stopped over its budget. `CUDA_ARCH=portable` builds without a card present, and CI now
+  compiles and links the CUDA variant. Generation on a card is measured for
+  Qwen3.6 only (docs/HOUSEHOLD_BACKENDS.md).
 - A range is reserved for its own tensors when the layer map is known. The
   guard charged every range a proportional share of the checkpoint plus 5% of
   the whole, which assumes equal layers. In a checkpoint where one layer holds
