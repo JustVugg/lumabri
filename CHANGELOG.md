@@ -5,6 +5,20 @@ a tag stay under Unreleased until a new tag is created.
 
 ## Unreleased
 
+- A DeepSeek V4 GGUF range computes on its real weights in an AVX2 build. The
+  pinned engine's Segment adapter opens the plain expert store, whose lookup
+  reads a GGUF expert's matrices but leaves out the step the engine's other
+  store runs after the same read: interleaving the rows by 16 where the expert
+  is held that way, or laying MXFP4 out as the view expects. With the integer
+  kernels of an AVX2 build the view then named a layout the bytes did not
+  have and the first routed layer returned non-finite values. Lumabri's build
+  copy now runs the engine's own step in that lookup; the engine is unchanged.
+  Found by the arithmetic-mode test once the engine was compiled for
+  x86-64-v3.
+- The reference programs of the family tests, and the standalone DeepSeek V4
+  units, are compiled with the same CPU flags as the engine library, so a
+  test compares two builds of the same arithmetic. Link recipes name the math
+  library, which a recent GCC no longer supplies by inlining.
 - A range is reserved for its own tensors when the layer map is known. The
   guard charged every range a proportional share of the checkpoint plus 5% of
   the whole, which assumes equal layers. In a checkpoint where one layer holds
