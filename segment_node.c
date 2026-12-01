@@ -1976,7 +1976,16 @@ int main(int argc, char **argv) {
     uint64_t engine_rss = resident_memory_bytes();
     LmbProcessMemory prepared_memory={0};(void)lmb_process_memory_probe(&prepared_memory,1);
     uint64_t engine_charge=lmb_process_memory_charge(&prepared_memory);
-    if (process_limit && engine_charge >= process_limit) {
+    /* A card's frames keep host buffers that grow with the first requests.
+     * A Segment with no room for them would be loaded and then refuse every
+     * session: it runs on the CPU instead. */
+    int card_short = 0;
+#ifdef LMB_SEGMENT_CUDA
+    card_short = (node.cap.flags & LMB_SEG_CAP_CUDA) && process_limit && engine_charge < process_limit &&
+                 process_limit - engine_charge < LMB_CUDA_RUN_BYTES;
+#endif
+    if (process_limit && (engine_charge >= process_limit || card_short)) {
+        if (!card_short)
         fprintf(stderr, "[segment-node] engine memory charge %.1f GB exhausted the "
                         "%.1f GB process budget before opening sessions\n",
                 (double)engine_charge / 1e9, (double)process_limit / 1e9);

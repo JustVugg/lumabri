@@ -5,6 +5,17 @@ a tag stay under Unreleased until a new tag is created.
 
 ## Unreleased
 
+- A Qwen3.6 or OLMoE range runs as the engine's chain on a CUDA card. The
+  engine's chain is written for a whole model; Lumabri's build copy bounds it
+  by the Segment's layers and leaves the lm_head out. A conversation's state
+  on the card goes back to its session before another session runs and before
+  a snapshot, a restore or a rewind; a card lost with a session's state on it
+  fails that session's requests instead of inventing a state. Measured on one
+  computer with a 24 GB card, whole model: Qwen3.6 35B Q4_K_M 21 ms per token
+  (34 ms with the expert tier, 82 ms on the CPU); OLMoE Q4_K_M 7 ms per token
+  with the same text as the CPU. OLMoE had no card path before. A Segment with
+  less than 256 MB of its RAM budget left after loading starts again on the
+  CPU (docs/HOUSEHOLD_BACKENDS.md).
 - A DeepSeek V4 GGUF range computes on its real weights in an AVX2 build. The
   pinned engine's Segment adapter opens the plain expert store, whose lookup
   reads a GGUF expert's matrices but leaves out the step the engine's other

@@ -87,6 +87,10 @@ static int lmb_runtime_thread_capacity(const char *binary, unsigned *capacity) {
     return 0;
 }
 
+/* Host memory a Segment computing on a card must still have free after
+ * loading: the frames' buffers grow with the first requests (measured: about
+ * 70 MB for a small model). */
+#define LMB_CUDA_RUN_BYTES (UINT64_C(256) << 20)
 /* The engines whose Segment can compute on a CUDA card. */
 static inline int lmb_backend_cuda_engine(const char *engine_id) {
     return engine_id && (!strcmp(engine_id, "qwen36") || !strcmp(engine_id, "qwen38") ||

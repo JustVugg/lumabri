@@ -171,6 +171,14 @@ def qwen36_chain(path):
              "    g_cuda_chain = 0;\n    if (ch) { ch->failed = 1; ch->dn_where = Q36CC_HOST; ch->host_zero = 0; ch->snap_valid = 0; }\n"
              "    if (lmb_cc_hi >= 0) { lmb_cc_lost = 1; return; }\n")):
         text = once(text, old, new)
+    # What the start line says is what was placed.
+    text = once(text, '"[chain] qwen36: %d layers on CUDA device %d (%d attention), lm_head too; %.1f MiB of parameters, "',
+                '"[chain] qwen36: %d layers on CUDA device %d (%d attention)%s; %.1f MiB of parameters, "')
+    text = once(text, "            L, ch->dev, ch->n_attn, np * 4 / 1048576.0, own / 1048576.0,\n"
+                      "            (double)(L - ch->n_attn) * ",
+                "            LMB_CC_HI(L) - LMB_CC_LO, ch->dev, ch->n_attn, lmb_cc_hi < 0 ? \", lm_head too\" : \", a Segment's range\",\n"
+                "            np * 4 / 1048576.0, own / 1048576.0,\n"
+                "            (double)(LMB_CC_HI(L) - LMB_CC_LO - ch->n_attn) * ")
     open(chain, "w", encoding="utf-8").write(text)
 
     text = open(path, encoding="utf-8").read()
@@ -353,6 +361,11 @@ def olmoe(path):
              "    if (!ch || ch->host_kv >= pos_base) return;\n"
              "    if (lmb_occ_hi >= 0) { lmb_occ_lost = 1; return; }\n")):
         text = once(text, old, new)
+    text = once(text, '"[CUDA] olmoe chain: every layer on device %d with its %d experts (%s; %.2f GiB), the head too, "',
+                '"[CUDA] olmoe chain: %s on device %d with its %d experts (%s; %.2f GiB)%s, "')
+    text = once(text, '"(COLI_CUDA_CHAIN=0: the CPU)\\n", dev, E, m->gx ? gq_type_name(m->gx_t[0]) : "int8 rows", ex / 1073741824.0,\n',
+                '"(COLI_CUDA_CHAIN=0: the CPU)\\n", lmb_occ_hi < 0 ? "every layer" : "a Segment\'s layers", dev, E,\n'
+                '            m->gx ? gq_type_name(m->gx_t[0]) : "int8 rows", ex / 1073741824.0, lmb_occ_hi < 0 ? ", the head too" : "",\n')
     open(chain, "w", encoding="utf-8").write(text)
 
     text = open(path, encoding="utf-8").read()

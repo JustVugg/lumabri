@@ -21,7 +21,7 @@ All pinned upstream Edge/Segment adapters support CPU execution, and the CPU
 policy above stays the only memory contract: every assigned weight is resident
 in RAM and the reservation a donor approves is a RAM reservation.
 
-## CUDA acceleration of a Qwen3.6 or Qwen3.8 range
+## CUDA acceleration of a Qwen3.6, Qwen3.8 or OLMoE range
 
 A runtime built with `make CUDA=1` (Linux, NVIDIA toolkit at `CUDA_HOME`,
 default `/usr/local/cuda`) links the engine's own CUDA expert tier into
@@ -70,13 +70,51 @@ model only fits when that range fills the donor's budget: the Segment started
 again on the CPU by itself and the household answered at about 0.56 s per
 token, as without a card.
 
+### The chain on the card (Qwen3.6, OLMoE)
+
+The engine can also run a model's layers as one chain on the card: the
+residual stream stays there from the first layer to the last, with one
+crossing a layer instead of one a matrix. The engine's chain is written for a
+whole model and ends at the lm_head; Lumabri's build copy bounds it by the
+Segment's layers and leaves the head out, so a range runs as a chain and
+hands its rows to the next computer as before.
+
+- The chain keeps a conversation's newest state on the card (Qwen3.6: the
+  DeltaNet state; OLMoE: the newest KV rows). It goes back to the session
+  that owns it before another session runs, before a snapshot, a restore, a
+  rewind or the session's end, so a Segment still serves several sessions.
+- If the card is lost while it holds a session's state, that session's
+  requests fail and say so. The standalone engine rebuilds the state from the
+  prompt's token ids; a Segment has neither the ids nor the embedding, and
+  does not invent a state.
+- The chain is taken only when every matrix of the range reached the card;
+  otherwise the expert tier above, or the CPU, runs the range.
+- A Segment whose approved RAM budget has less than 256 MB left after loading
+  starts again on the CPU: the frames keep host buffers that grow with the
+  first requests.
+
+Measured on the same computer, whole model on it, greedy decoding:
+
+| Model | CPU | Expert tier | Chain |
+| --- | --- | --- | --- |
+| Qwen3.6 35B GGUF (Q4_K_M) | 82 ms per token | 34 ms | 21 ms |
+| OLMoE 1B-7B GGUF (Q4_K_M) | about 30 ms | none | 7 ms |
+
+OLMoE's chain returned the same text as the CPU for both test prompts (9 and
+128 tokens). Qwen3.6's chain returned the same text as the CPU for the first
+515 and 681 characters of two 200-token replies and then chose a different,
+equally sensible word: the card's kernels do not round as the CPU's do, and
+greedy decoding follows the first near tie. The whole test series (family
+oracles, household flows with a crashed requester, drafts, snapshots) passes
+with the card build on a computer with a card.
+
 `CUDA_ARCH=portable` builds for every supported card and needs no card on the
 build computer; the default, `native`, builds for the card that is present.
 
 
-Limits: Qwen3.6 and Qwen3.8 only (`qwen36`, `qwen38` engines; OLMoE and the
-other families stay on the CPU); the engine's whole-model chain on the card is
-not used by a Segment; Metal, HIP and Vulkan household
+Limits: Qwen3.6, Qwen3.8 and OLMoE only (`qwen36`, `qwen38`, `olmoe` engines;
+the other families stay on the CPU); Qwen3.8 uses the expert tier, not the
+chain; Metal, HIP and Vulkan household
 execution are not implemented or advertised.
 
 Regression coverage includes strict policy parsing, rejected/mixed backend
