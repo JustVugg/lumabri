@@ -159,6 +159,29 @@ static int deepseek_v4_edge_argmax(DeepSeekV4EdgeEngine *engine,const float *hid
     return rc?coli_edge_adapter_error(error,error_size,rc==-2?"V4 logits cancelled":"V4 logits failed"):0;
 }
 '''+s[b:]
+    # The pinned engine's Segment adapter opens the plain expert store. Its
+    # lookup reads a GGUF expert's three matrices back to back but leaves out
+    # the step the hot store runs after the same read: laying MXFP4 out as the
+    # view expects it, or interleaving the rows by 16 where the record says the
+    # expert is held so. The view then names a layout the bytes do not have,
+    # and the integer kernels of an AVX2 build compute on garbage. Run the
+    # engine's own step in the plain lookup too.
+    a=s.index('/* ######## deepseek_v4_expert_store_hot_rows16.c ######## */')
+    b=s.index('/* ######## deepseek_v4_expert_rows16.c ######## */',a)
+    part=s[a:b]
+    part=once(part,'static int lookup(ColiExpertStore *store, ColiExpertKey key,\n',
+        'static int v4_mxfp4_layout(const V4ExpertRecord *record, unsigned char *slab);\n'
+        'static int v4_gguf_interleave(const V4ExpertRecord *record, unsigned char *slab);\n'
+        'static int lookup(ColiExpertStore *store, ColiExpertKey key,\n')
+    c=part.index('static int lookup(ColiExpertStore *store, ColiExpertKey key,\n')
+    head,body=part[:c],part[c:]
+    body=once(body,'        if (read_failed) {\n            struct timespec disk_t1;',
+        '        if (!read_failed && record->gguf &&\n'
+        '            (record->mx ? v4_mxfp4_layout(record, slot->slab)\n'
+        '                        : v4_gguf_interleave(record, slot->slab)))\n'
+        '            read_failed = 1;\n'
+        '        if (read_failed) {\n            struct timespec disk_t1;')
+    s=s[:a]+head+body+s[b:]
     path.write_text(s)
 
 

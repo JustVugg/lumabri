@@ -12,8 +12,17 @@ SHIM_LIB = liblumabri.so
 SHIM_FLAGS = -shared -fPIC -ldl
 OMP_FLAGS = -fopenmp
 OMP_LIBS =
-# Optional CPU tuning for a locally built cluster. Distributed candidates stay
-# portable by default; -march=native binaries must not be copied to other CPUs.
+# The engine is compiled for x86-64-v3 (AVX2, FMA, BMI2), the level Colibri
+# builds its own release engines for. Without it the quantized row kernels fall
+# back to scalar code and a real checkpoint decodes several times slower. The
+# engine's own processor check refuses to start on a CPU without these
+# instructions and says which one is missing. ENGINE_CPU_FLAGS= restores a
+# baseline build; -march=native binaries must not be copied to other CPUs.
+ifeq ($(shell uname -m),x86_64)
+ifneq ($(PLATFORM),Darwin)
+ENGINE_CPU_FLAGS ?= -march=x86-64-v3
+endif
+endif
 ENGINE_CPU_FLAGS ?=
 ifeq ($(PLATFORM),Darwin)
 override CPPFLAGS += -D_DARWIN_C_SOURCE
@@ -36,7 +45,7 @@ build/agent_docs.h: tools/embed_agent_docs.py docs/RESIDENT_API.md docs/MODEL_PR
 	mv $@.tmp $@
 
 lumabri-agent: src/control/lumabri_agent.c src/runtime/lumabri_api_json.h src/runtime/lumabri_api_http.h build/agent_docs.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) src/control/lumabri_agent.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) src/control/lumabri_agent.c -o $@ -lm
 
 .PHONY: test-agent-control
 test-agent-control: lumabri-agent lumabri
@@ -47,7 +56,7 @@ test-agent-control: lumabri-agent lumabri
 CURL_CFLAGS ?= $(shell pkg-config --cflags libcurl)
 CURL_LIBS ?= $(shell pkg-config --libs libcurl)
 lumabri-kube: src/control/lumabri_kube.c src/planner/lumabri_elastic_json.h src/planner/lumabri_elastic_policy.h src/runtime/lumabri_api_json.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(CURL_CFLAGS) -pthread $< $(CURL_LIBS) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CURL_CFLAGS) -pthread $< $(CURL_LIBS) -o $@ -lm
 
 .PHONY: test-kubernetes
 test-kubernetes: lumabri-kube
@@ -64,7 +73,7 @@ lumabri-fetch: src/control/lumabri_fetch.c $(DOWNLOAD_DEPS) lumabri_sha.h
 	@printf '#include <curl/curl.h>\n' | $(CC) $(CPPFLAGS) $(CURL_CFLAGS) -E -x c - >/dev/null 2>&1 || { \
 		echo "lumabri-fetch needs the libcurl development files (Debian/Ubuntu: libcurl4-openssl-dev pkg-config)." >&2; \
 		echo "Install them, or build without model download: make ... FETCH_BINARY=" >&2; exit 1; }
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(CURL_CFLAGS) src/control/lumabri_fetch.c $(FETCH_CURL_LIBS) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CURL_CFLAGS) src/control/lumabri_fetch.c $(FETCH_CURL_LIBS) -o $@ -lm
 all: $(FETCH_BINARY)
 
 build/embed-data: tools/embed_data.c
@@ -88,7 +97,7 @@ lumabri test_chat_ui test_home test_hybrid_parallel test_accum_order test_local_
 test_hybrid_parallel test_accum_order test_local_fallback test_verify_failover test_nat_adopt build/segment_hybrid_bridge.o build/bench_home_hybrid: src/runtime/lumabri_hybrid_policy.h
 
 test_weight_cache: tests/c/test_weight_cache.c src/runtime/lumabri_weight_cache.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_weight_cache.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_weight_cache.c -o $@ -lm
 
 # Native household runtime (Colibri sources are a build-time dependency).
 household: tracker maintainer $(SHIM_LIB) lumabri lumabri-agent $(FETCH_BINARY) segment_node segment_chat
@@ -104,14 +113,14 @@ test check-warnings: test_serve_control
 test check-warnings: test_host_session_pool test_hosted_sessions test_host_drain test_node_control
 
 test_node_control: tests/c/test_node_control.c $(PROTO_DEPS) src/runtime/lumabri_node_control.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_node_control.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_node_control.c -o $@ -lm
 test_engine_memory: tests/c/test_engine_memory.c src/runtime/lumabri_engine_memory.c src/runtime/lumabri_engine_memory.h src/runtime/lumabri_process_memory.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_engine_memory.c src/runtime/lumabri_engine_memory.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_engine_memory.c src/runtime/lumabri_engine_memory.c -o $@ -lm
 test_engine_memory build/engine_memory.o: src/runtime/lumabri_engine_memory_os.h
 test_engine_memory_guard: tests/c/test_engine_memory_guard.c src/runtime/lumabri_engine_memory.h src/runtime/lumabri_resident_guard.h src/runtime/lumabri_process_memory.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_engine_memory_guard.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_engine_memory_guard.c -o $@ -lm
 test_memlock: tests/c/test_memlock.c src/runtime/lumabri_memlock.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_memlock.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_memlock.c -o $@ -lm
 test check-warnings: test_engine_memory test_engine_memory_guard test_memlock
 test_engine_memory build/engine_memory.o lumabri test_chat_ui segment_node segment_chat: src/runtime/lumabri_memlock.h
 segment_chat: lumabri_planner.h $(wildcard planner_adapters/*.h)
@@ -121,30 +130,30 @@ test check-warnings: test_reply_stream
 lumabri test_chat_ui: src/runtime/lumabri_reply_stream.h src/runtime/lumabri_chat_format.h src/runtime/lumabri_host_client.h
 
 test_reply_stream: tests/c/test_reply_stream.c src/runtime/lumabri_reply_stream.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_reply_stream.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_reply_stream.c -o $@ -lm
 
 test_portfolio: tests/c/test_portfolio.c src/planner/lumabri_portfolio.h src/planner/lumabri_stage_placement.h src/planner/lumabri_resource_facts.h src/planner/lumabri_workload_facts.h lumabri_cluster.h lumabri_memory_budget.h lumabri_planner.h $(wildcard planner_adapters/*.h)
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_portfolio.c -o $@ -lm
 
 test_compute_broker: tests/c/test_compute_broker.c src/runtime/lumabri_compute_broker.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_compute_broker.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_compute_broker.c -o $@ -lm
 
 test_serve_control: tests/c/test_serve_control.c src/runtime/lumabri_serve_control.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_serve_control.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_serve_control.c -o $@ -lm
 
 test_hosted_sessions: tests/c/test_hosted_sessions.c $(PROTO_DEPS) lumabri_secure.h lumabri_metrics.h src/runtime/lumabri_session_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_hosted_sessions.c -o $@ -lm
 
 test_host_session_pool: tests/c/test_host_session_pool.c lumabri src/runtime/lumabri_host_sessions.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_host_session_pool.c src/ui/lumabri_tui.c $(MACHINE_SRC) lumabri_run_gate.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_host_session_pool.c src/ui/lumabri_tui.c $(MACHINE_SRC) lumabri_run_gate.c -o $@ -lm
 
 test_host_drain: tests/c/test_host_drain.c lumabri src/runtime/lumabri_host_sessions.h src/runtime/lumabri_host_control.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_host_drain.c src/ui/lumabri_tui.c $(MACHINE_SRC) lumabri_run_gate.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_host_drain.c src/ui/lumabri_tui.c $(MACHINE_SRC) lumabri_run_gate.c -o $@ -lm
 
 .PHONY: test-runtime-probe
 test-runtime-probe: tests/c/test_runtime_probe.c lumabri_runtime_probe.h src/runtime/lumabri_process_probe_windows.h src/runtime/lumabri_backend_policy.h lumabri_segment.h
 	mkdir -p build/tests
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_runtime_probe.c -o build/tests/runtime-probe
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_runtime_probe.c -o build/tests/runtime-probe -lm
 	./build/tests/runtime-probe
 	python3 tests/integration/build_stamp_test.py
 
@@ -241,7 +250,7 @@ lumabri test_chat_ui test_host_session_pool test_host_drain test-home-monitor: $
 ELASTIC_DEPS = src/planner/lumabri_elastic_policy.h src/planner/lumabri_elastic_store.h src/planner/lumabri_elastic_json.h src/runtime/lumabri_elastic_controller.h
 lumabri test_chat_ui test_host_session_pool test_host_drain test-home-monitor: $(ELASTIC_DEPS)
 test_elastic_policy: tests/c/test_elastic_policy.c $(ELASTIC_DEPS) src/runtime/lumabri_model_routes.h src/runtime/lumabri_route_registry.h src/runtime/lumabri_demand.h $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_elastic_policy.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_elastic_policy.c -o $@ -lm
 lumabri test_chat_ui: lumabri_run_gate.c lumabri_run_gate.h src/runtime/lumabri_host_sessions.h
 
 lumabri: $(HOME_NET_DEPS) src/runtime/lumabri_probe_deadline.h lumabri.c src/ui/lumabri_tui.c src/ui/lumabri_tui.h src/ui/lumabri_visual.h src/ui/lumabri_chat_editor.h src/ui/lumabri_execution_view.h $(PROTO_DEPS) $(SIGN_DEPS) \
@@ -405,7 +414,7 @@ DS_UNITS := $(shell awk '/^V4_TARGET_UNITS/{f=1} f{print} f&&!/\\$$/{exit}' \
               $(ENGINE)/Makefile.deepseek-v4.units 2>/dev/null | \
               grep -oE 'COLI_V4_UNIT_[A-Z0-9_]+')
 DS_OBJS  := $(patsubst %,build/ds_%.o,$(DS_UNITS))
-DS_UNIT_CFLAGS = -O2 -fopenmp -pthread -D_GNU_SOURCE -include pthread.h -I$(ENGINE) $(DS_CFLAGS)
+DS_UNIT_CFLAGS = -O2 $(ENGINE_CPU_FLAGS) -fopenmp -pthread -D_GNU_SOURCE -include pthread.h -I$(ENGINE) $(DS_CFLAGS)
 DS_HDRS := $(wildcard $(ENGINE)/deepseek_v4*.h $(ENGINE)/deepseek_v4*.inc)
 
 # Current colibri split the pluggable expert-store backend out of deepseek_v4.c
@@ -586,24 +595,24 @@ tracker: $(HOME_NET_DEPS) tracker.c lumabri_segment_discovery.c lumabri_segment_
 
 maintainer: maintainer.c src/runtime/lumabri_source_file.h src/runtime/lumabri_source_match.h $(HOME_NET_DEPS) lumabri_content.h $(PROTO_DEPS) lumabri_sha.h \
 		$(SIGN_DEPS) $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread maintainer.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread maintainer.c -o $@ -lm
 
 # The shim interposes libc symbols, so it must not itself be interposable
 # state: -fPIC shared object, resolved via RTLD_NEXT at load time.
 $(SHIM_LIB): lumashim.c src/runtime/lumabri_weight_container.h $(PROTO_DEPS) lumabri_sha.h $(SIGN_DEPS) $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread lumashim.c -o $@ $(SHIM_FLAGS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread lumashim.c -o $@ $(SHIM_FLAGS) -lm
 
 test_shim: tests/c/test_shim.c lumabri_content.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_shim.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_shim.c -o $@ -lm
 
 test_relay_exec: tests/c/test_relay_exec.c $(PROTO_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_relay_exec.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_relay_exec.c -o $@ -lm
 
 test_key_rotation: tests/c/test_key_rotation.c $(SIGN_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_key_rotation.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_key_rotation.c -o $@ -lm
 
 test_hedge: tests/c/test_hedge.c lumabri_client.h $(PROTO_DEPS) $(SIGN_DEPS) $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_hedge.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_hedge.c -o $@ -lm
 
 swarm_rows_bench: swarm_rows_bench.c $(PROTO_DEPS) $(SECURE_DEPS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread swarm_rows_bench.c -o $@ -lm
@@ -612,7 +621,7 @@ test_exec2: tests/c/test_exec2.c $(PROTO_DEPS) $(SECURE_DEPS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_exec2.c -o $@ -lm
 
 test_local_fallback: tests/c/test_local_fallback.c lumabri_client.h $(PROTO_DEPS) $(SIGN_DEPS) $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_local_fallback.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_local_fallback.c -o $@ -lm
 
 test_accum_order: tests/c/test_accum_order.c lumabri_client.h $(PROTO_DEPS) $(SIGN_DEPS) $(SECURE_DEPS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_accum_order.c -o $@ -lm
@@ -621,31 +630,31 @@ test_residency_report: tests/c/test_residency_report.c lumabri_client.h $(PROTO_
 	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_residency_report.c -o $@ -lm
 
 test_model_family: tests/c/test_model_family.c lumabri_families.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_model_family.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_model_family.c -o $@ -lm
 
 test_planner: tests/c/test_planner.c $(wildcard tests/c/test_planner_*.h) lumabri_planner.h lumabri_families.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_planner.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_planner.c -o $@ -lm
 
 test_planner_io: tests/c/test_planner_io.c lumabri_planner.h lumabri_families.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_planner_io.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_planner_io.c -o $@ -lm
 
 test_cluster: tests/c/test_cluster.c lumabri_cluster.h lumabri_memory_budget.h lumabri_planner.h lumabri_families.h lumabri_machine.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_cluster.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_cluster.c -o $@ -lm
 
 test_memory_budget: tests/c/test_memory_budget.c lumabri_memory_budget.h lumabri_checkpoint_inventory.h lumabri_content.h lumabri_cluster.h lumabri_planner.h lumabri_families.h src/planner/lumabri_stage_placement.h lumabri_calibration.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_memory_budget.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_memory_budget.c -o $@ -lm
 
 test_calibration: tests/c/test_calibration.c lumabri_calibration.h lumabri_calibration_store.h lumabri_runtime_identity.h lumabri_checkpoint_identity.h lumabri_checkpoint_inventory.h lumabri_planner.h src/planner/lumabri_stage_placement.h lumabri_cluster.h $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_calibration.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_calibration.c -o $@ -lm
 
 test_catalogue_advice: tests/c/test_catalogue_advice.c src/planner/lumabri_catalogue_advice.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_catalogue_advice.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_catalogue_advice.c -o $@ -lm
 
 test_socket_transport: tests/c/test_socket_transport.c $(PROTO_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function -pthread $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function -pthread $< -o $@ -lm
 
 test_secure_transport: tests/c/test_secure_transport.c $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function -pthread $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function -pthread $< -o $@ -lm
 
 test check-warnings: test_socket_transport test_secure_transport
 
@@ -657,10 +666,10 @@ tracker tracker_tsan test_tracker_history test_pairing_tracker: $(PAIRING_DEPS) 
 lumabri test_chat_ui test_host_session_pool test_host_drain test-home-monitor test_pairing_tracker: $(PAIRING_DEPS) src/runtime/lumabri_pairing_client.h src/ui/lumabri_pairing_ui.h src/runtime/lumabri_pairing_http.h
 
 test_pairing: tests/c/test_pairing.c $(PAIRING_DEPS) lumabri_crypto.h $(SIGN_DEPS) $(PROTO_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function -pthread $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function -pthread $< -o $@ -lm
 
 test_pairing_tracker: tests/c/test_pairing_tracker.c tracker.c lumabri_segment_discovery.c lumabri_segment.c $(SECURE_DEPS) $(HOME_NET_DEPS) $(PROTO_DEPS) lumabri_sha.h $(SIGN_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_pairing_tracker.c lumabri_segment_discovery.c lumabri_segment.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_pairing_tracker.c lumabri_segment_discovery.c lumabri_segment.c -o $@ -lm
 
 .PHONY: test-pairing
 test-pairing: test_pairing test_pairing_tracker lumabri tracker
@@ -699,30 +708,30 @@ test-pairing-web: lumabri tracker
 	$(PYTHON) tests/integration/pairing_web_test.py
 
 test_tcp_latency: tests/c/test_tcp_latency.c $(SECURE_DEPS) $(PROTO_DEPS) $(SIGN_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_tcp_latency.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_tcp_latency.c -o $@ -lm
 
 test_metrics: tests/c/test_metrics.c lumabri_metrics.h lumabri_stage_metrics.h src/runtime/lumabri_response_metrics.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_metrics.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_metrics.c -o $@ -lm
 
 test_hybrid_parallel: tests/c/test_hybrid_parallel.c src/runtime/lumabri_q8_reference.h lumabri_client.h $(PROTO_DEPS) $(SIGN_DEPS) $(SECURE_DEPS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_hybrid_parallel.c -o $@ -lm
 
 
 test_inventory: tests/c/test_inventory.c lumabri_inventory.h lumabri_machine.h $(PROTO_DEPS) $(SIGN_DEPS) $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_inventory.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_inventory.c -o $@ -lm
 
 test_api_json: tests/c/test_api_json.c src/runtime/lumabri_api_json.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_api_json.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_api_json.c -o $@ -lm
 
 test_api_http: tests/c/test_api_http.c src/runtime/lumabri_api_http.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_api_http.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_api_http.c -o $@ -lm
 
 test_api_access: tests/c/test_api_access.c src/runtime/lumabri_api_access.h $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_api_access.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_api_access.c -o $@ -lm
 
 # Client protocols exercise the same compiled gateway and templates.
 test_api_compat: tests/c/test_api_compat.c lumabri.c lumabri $(wildcard src/runtime/*.h)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_api_compat.c src/ui/lumabri_tui.c lumabri_machine.c lumabri_run_gate.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_api_compat.c src/ui/lumabri_tui.c lumabri_machine.c lumabri_run_gate.c -o $@ -lm
 
 .PHONY: test-api test-api-gateway
 test_image_prepare: tests/c/test_image_prepare.c src/runtime/lumabri_image.c src/runtime/lumabri_image.h src/vendor/stb_image.h
@@ -748,16 +757,16 @@ test-api: test_image_prepare test_api_compat test_api_json test_api_http test_ap
 	./test_journal_index
 
 test_journal_index: tests/c/test_journal_index.c src/runtime/lumabri_journal_index.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_journal_index.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_journal_index.c -o $@ -lm
 
 test_tracker_history: tests/c/test_tracker_history.c tracker.c lumabri_segment_discovery.c lumabri_segment.c $(SECURE_DEPS) $(HOME_NET_DEPS) $(PROTO_DEPS) lumabri_sha.h $(SIGN_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_tracker_history.c lumabri_segment_discovery.c lumabri_segment.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_tracker_history.c lumabri_segment_discovery.c lumabri_segment.c -o $@ -lm
 
 test_allocation_lifetime: tests/c/test_allocation_lifetime.c src/runtime/lumabri_allocation_lifetime.h src/runtime/lumabri_retired_receipts.h $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_allocation_lifetime.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_allocation_lifetime.c -o $@ -lm
 
 test_retired_receipts: tests/c/test_retired_receipts.c src/runtime/lumabri_retired_receipts.h src/runtime/lumabri_node_control.h $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_retired_receipts.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_retired_receipts.c -o $@ -lm
 
 test_portfolio_policy: tests/c/test_portfolio_policy.c $(PORTFOLIO_POLICY_DEPS) src/runtime/lumabri_model_routes.h src/runtime/lumabri_route_registry.h src/planner/lumabri_capacity.h src/planner/lumabri_capacity_store.h $(SECURE_DEPS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_portfolio_policy.c -o $@ -lm
@@ -766,16 +775,16 @@ test_capacity: tests/c/test_capacity.c src/planner/lumabri_capacity.h src/planne
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_capacity.c -o $@ -lm
 
 test_replay_prefix: tests/c/test_replay_prefix.c src/runtime/lumabri_replay_prefix.h src/runtime/lumabri_request_seed.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_replay_prefix.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_replay_prefix.c -o $@ -lm
 
 test_chat_store: tests/c/test_chat_store.c src/runtime/lumabri_chat_store.h src/runtime/lumabri_api_access.h $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_chat_store.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_chat_store.c -o $@ -lm
 
 test_model_routes: tests/c/test_model_routes.c src/runtime/lumabri_model_routes.h src/runtime/lumabri_api_access.h $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_model_routes.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_model_routes.c -o $@ -lm
 
 test_replica_admission: tests/c/test_replica_admission.c src/runtime/lumabri_replica_admission.h src/runtime/lumabri_api_access.h $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_replica_admission.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_replica_admission.c -o $@ -lm
 
 test_replica_rank: tests/c/test_replica_rank.c src/planner/lumabri_replica_rank.h src/planner/lumabri_replica_load.h lumabri_inventory.h src/planner/lumabri_workload_facts.h src/planner/lumabri_calibration_profiles.h lumabri_calibration.h lumabri_calibration_store.h src/runtime/lumabri_model_routes.h $(SECURE_DEPS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_replica_rank.c -o $@ -lm
@@ -828,33 +837,33 @@ test-standing-consent: lumabri segment_node segment_chat
 .PHONY: test-chat-history
 test-chat-history: build/web_assets.h
 	mkdir -p build/tests
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_chat_history.c src/ui/lumabri_tui.c lumabri_machine.c lumabri_run_gate.c -o build/tests/chat-history
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_chat_history.c src/ui/lumabri_tui.c lumabri_machine.c lumabri_run_gate.c -o build/tests/chat-history -lm
 	./build/tests/chat-history
 
 test_home: tests/c/test_home.c lumabri_home.h lumabri_inventory.h lumabri_families.h $(PROTO_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_home.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_home.c -o $@ -lm
 
 test_chat_ui: $(HOME_NET_DEPS) $(SECURE_DEPS) src/runtime/lumabri_probe_deadline.h tests/c/test_chat_ui.c lumabri.c src/ui/lumabri_tui.c src/ui/lumabri_tui.h src/ui/lumabri_visual.h src/ui/lumabri_chat_editor.h src/ui/lumabri_execution_view.h lumabri_home_runtime.h src/ui/lumabri_home_ui.h lumabri_ready.h lumabri_cluster.h lumabri_memory_budget.h lumabri_checkpoint_inventory.h lumabri_content.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_chat_ui.c src/ui/lumabri_tui.c lumabri_machine.c lumabri_run_gate.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_chat_ui.c src/ui/lumabri_tui.c lumabri_machine.c lumabri_run_gate.c -o $@ -lm
 
 .PHONY: test-home-monitor
 test-home-monitor: $(HOME_NET_DEPS) $(SECURE_DEPS) tests/c/test_home_monitor.c lumabri.c lumabri_home_runtime.h
 	mkdir -p build/tests
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_home_monitor.c src/ui/lumabri_tui.c lumabri_machine.c lumabri_run_gate.c -o build/tests/home-monitor
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_home_monitor.c src/ui/lumabri_tui.c lumabri_machine.c lumabri_run_gate.c -o build/tests/home-monitor -lm
 	./build/tests/home-monitor
 
 test-ready-pipe: tests/c/test_ready_pipe.c lumabri_ready.h
 	mkdir -p build/tests
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_ready_pipe.c -o build/tests/ready-pipe
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_ready_pipe.c -o build/tests/ready-pipe -lm
 	./build/tests/ready-pipe
-	$(CC) $(CPPFLAGS) $(CFLAGS) -DLMB_READY_PORTABLE_PIPE tests/c/test_ready_pipe.c -o build/tests/ready-pipe-portable
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DLMB_READY_PORTABLE_PIPE tests/c/test_ready_pipe.c -o build/tests/ready-pipe-portable -lm
 	./build/tests/ready-pipe-portable
 
 .PHONY: test-ready-pipe
 
 test-home-network: tests/c/test_home_network.c $(HOME_NET_DEPS) src/ui/lumabri_visual.h
 	mkdir -p build/tests
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_home_network.c -o build/tests/home-network
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_home_network.c -o build/tests/home-network -lm
 	./build/tests/home-network
 
 .PHONY: test-home-network
@@ -867,20 +876,20 @@ test-chat-ui: lumabri test_chat_ui test-ready-pipe
 	python3 tests/integration/workspace_navigation_test.py
 
 segment_budget_probe: segment_budget_probe.c lumabri_planner.h lumabri_families.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) segment_budget_probe.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) segment_budget_probe.c -o $@ -lm
 
 test_rtt_refresh: tests/c/test_rtt_refresh.c lumabri_client.h $(PROTO_DEPS) $(SIGN_DEPS) $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_rtt_refresh.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_rtt_refresh.c -o $@ -lm
 
 test_nat_adopt: tests/c/test_nat_adopt.c lumabri_client.h $(PROTO_DEPS) $(SIGN_DEPS) $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_nat_adopt.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_nat_adopt.c -o $@ -lm
 
 test_verify_failover: tests/c/test_verify_failover.c lumabri_client.h $(PROTO_DEPS) $(SIGN_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_verify_failover.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_verify_failover.c -o $@ -lm
 
 test_segment_v2: tests/c/test_segment_v2.c lumabri_segment.c lumabri_segment.h \
 		 $(PROTO_DEPS) lumabri_sha.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_segment_v2.c lumabri_segment.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_segment_v2.c lumabri_segment.c -o $@ -lm
 
 test_segment_discovery: tests/c/test_segment_discovery.c lumabri_segment_discovery.c \
 		lumabri_segment_discovery.h lumabri_segment.c lumabri_segment.h \
@@ -889,17 +898,17 @@ test_segment_discovery: tests/c/test_segment_discovery.c lumabri_segment_discove
 		lumabri_segment_discovery.c lumabri_segment.c -o $@
 
 test_swarm_detail: tests/c/test_swarm_detail.c $(PROTO_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_swarm_detail.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_swarm_detail.c -o $@ -lm
 
 swarm_probe: swarm_probe.c $(PROTO_DEPS) $(SIGN_DEPS) $(SECURE_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread swarm_probe.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread swarm_probe.c -o $@ -lm
 
 test_relay_rate: tests/c/test_relay_rate.c lumabri_segment.c lumabri_segment.h \
 		$(PROTO_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_relay_rate.c lumabri_segment.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_relay_rate.c lumabri_segment.c -o $@ -lm
 
 test_machine: tests/c/test_machine.c $(MACHINE_DEPS) $(PROTO_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_machine.c $(MACHINE_SRC) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_machine.c $(MACHINE_SRC) -o $@ -lm
 
 .PHONY: test-container-limits
 test-container-limits: build/tests/container-limits
@@ -907,33 +916,33 @@ test-container-limits: build/tests/container-limits
 
 build/tests/container-limits: tests/c/test_container_limits.c src/runtime/lumabri_container_limits.h
 	@mkdir -p build/tests
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_container_limits.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_container_limits.c -o $@ -lm
 
 build/tests/probe-container-budget: tests/c/probe_container_budget.c $(MACHINE_DEPS) $(PROTO_DEPS)
 	@mkdir -p build/tests
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/probe_container_budget.c $(MACHINE_SRC) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/probe_container_budget.c $(MACHINE_SRC) -o $@ -lm
 
 test check-warnings: test-container-limits
 
 test_process_memory: tests/c/test_process_memory.c src/runtime/lumabri_process_memory.h src/runtime/lumabri_resident_guard.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_process_memory.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_process_memory.c -o $@ -lm
 
 test check-warnings: test_process_memory
 
 test_meminfo: tests/c/test_meminfo.c $(MACHINE_DEPS) $(PROTO_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_meminfo.c $(MACHINE_SRC) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_meminfo.c $(MACHINE_SRC) -o $@ -lm
 
 test_compute_lease: tests/c/test_compute_lease.c $(MACHINE_DEPS) $(PROTO_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_compute_lease.c $(MACHINE_SRC) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_compute_lease.c $(MACHINE_SRC) -o $@ -lm
 
 test_content_filter: tests/c/test_content_filter.c lumabri_content.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_content_filter.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_content_filter.c -o $@ -lm
 
 test_scheduler: tests/c/test_scheduler.c lumabri_scheduler.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_scheduler.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_scheduler.c -o $@ -lm
 
 test_run_gate: tests/c/test_run_gate.c lumabri_run_gate.c lumabri_run_gate.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_run_gate.c lumabri_run_gate.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_run_gate.c lumabri_run_gate.c -o $@ -lm
 
 test-machine-governor: lumabri tracker swarm_probe expert_node segment_node fixture test_machine
 	ENGINE=$(ENGINE) bash ./tests/integration/machine_governor_test.sh
@@ -948,44 +957,44 @@ test-household-doctor: household swarm_probe
 SANITIZE_FLAGS = -O1 -g -Wall -Wextra -fno-omit-frame-pointer -fsanitize=address,undefined
 test-sanitize: build/web_assets.h
 	mkdir -p build/sanitize
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_segment_v2.c lumabri_segment.c -o build/sanitize/test_segment_v2
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_segment_discovery.c lumabri_segment_discovery.c lumabri_segment.c -o build/sanitize/test_segment_discovery
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_run_gate.c lumabri_run_gate.c -o build/sanitize/test_run_gate
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_meminfo.c $(MACHINE_SRC) -o build/sanitize/test_meminfo
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_process_memory.c -o build/sanitize/test_process_memory
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_engine_memory.c src/runtime/lumabri_engine_memory.c -o build/sanitize/test_engine_memory
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_engine_memory_guard.c -o build/sanitize/test_engine_memory_guard
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_memlock.c -o build/sanitize/test_memlock
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_serve_control.c -o build/sanitize/test_serve_control
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_host_drain.c src/ui/lumabri_tui.c $(MACHINE_SRC) lumabri_run_gate.c -o build/sanitize/test_host_drain
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_node_control.c -o build/sanitize/test_node_control
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_retired_receipts.c -o build/sanitize/test_retired_receipts
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_allocation_lifetime.c -o build/sanitize/test_allocation_lifetime
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_journal_index.c -o build/sanitize/test_journal_index
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_tracker_history.c lumabri_segment_discovery.c lumabri_segment.c -o build/sanitize/test_tracker_history
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -Wno-unused-function -pthread tests/c/test_pairing.c -o build/sanitize/test_pairing
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_pairing_tracker.c lumabri_segment_discovery.c lumabri_segment.c -o build/sanitize/test_pairing_tracker
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_compute_broker.c -o build/sanitize/test_compute_broker
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_compute_lease.c $(MACHINE_SRC) -o build/sanitize/test_compute_lease
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_content_filter.c -o build/sanitize/test_content_filter
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_scheduler.c -o build/sanitize/test_scheduler
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_planner_io.c -o build/sanitize/test_planner_io
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_segment_v2.c lumabri_segment.c -o build/sanitize/test_segment_v2 -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_segment_discovery.c lumabri_segment_discovery.c lumabri_segment.c -o build/sanitize/test_segment_discovery -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_run_gate.c lumabri_run_gate.c -o build/sanitize/test_run_gate -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_meminfo.c $(MACHINE_SRC) -o build/sanitize/test_meminfo -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_process_memory.c -o build/sanitize/test_process_memory -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_engine_memory.c src/runtime/lumabri_engine_memory.c -o build/sanitize/test_engine_memory -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_engine_memory_guard.c -o build/sanitize/test_engine_memory_guard -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_memlock.c -o build/sanitize/test_memlock -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_serve_control.c -o build/sanitize/test_serve_control -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_host_drain.c src/ui/lumabri_tui.c $(MACHINE_SRC) lumabri_run_gate.c -o build/sanitize/test_host_drain -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_node_control.c -o build/sanitize/test_node_control -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_retired_receipts.c -o build/sanitize/test_retired_receipts -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_allocation_lifetime.c -o build/sanitize/test_allocation_lifetime -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_journal_index.c -o build/sanitize/test_journal_index -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_tracker_history.c lumabri_segment_discovery.c lumabri_segment.c -o build/sanitize/test_tracker_history -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -Wno-unused-function -pthread tests/c/test_pairing.c -o build/sanitize/test_pairing -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_pairing_tracker.c lumabri_segment_discovery.c lumabri_segment.c -o build/sanitize/test_pairing_tracker -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_compute_broker.c -o build/sanitize/test_compute_broker -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_compute_lease.c $(MACHINE_SRC) -o build/sanitize/test_compute_lease -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_content_filter.c -o build/sanitize/test_content_filter -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_scheduler.c -o build/sanitize/test_scheduler -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_planner_io.c -o build/sanitize/test_planner_io -lm
 	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_portfolio.c -o build/sanitize/test_portfolio -lm
 	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_calibration.c -o build/sanitize/test_calibration -lm
 	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_metrics.c -o build/sanitize/test_metrics -lm
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_reply_stream.c -o build/sanitize/test_reply_stream
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_api_json.c -o build/sanitize/test_api_json
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_api_http.c -o build/sanitize/test_api_http
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_api_access.c -o build/sanitize/test_api_access
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_chat_store.c -o build/sanitize/test_chat_store
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_chat_history.c src/ui/lumabri_tui.c lumabri_machine.c lumabri_run_gate.c -o build/sanitize/test_chat_history
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_model_routes.c -o build/sanitize/test_model_routes
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_replica_admission.c -o build/sanitize/test_replica_admission
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_reply_stream.c -o build/sanitize/test_reply_stream -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_api_json.c -o build/sanitize/test_api_json -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_api_http.c -o build/sanitize/test_api_http -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_api_access.c -o build/sanitize/test_api_access -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_chat_store.c -o build/sanitize/test_chat_store -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_chat_history.c src/ui/lumabri_tui.c lumabri_machine.c lumabri_run_gate.c -o build/sanitize/test_chat_history -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_model_routes.c -o build/sanitize/test_model_routes -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_replica_admission.c -o build/sanitize/test_replica_admission -lm
 	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_replica_rank.c -o build/sanitize/test_replica_rank -lm
 	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_capacity.c -o build/sanitize/test_capacity -lm
 	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_portfolio_policy.c -o build/sanitize/test_portfolio_policy -lm
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_elastic_policy.c -o build/sanitize/test_elastic_policy
-	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_replay_prefix.c -o build/sanitize/test_replay_prefix
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_elastic_policy.c -o build/sanitize/test_elastic_policy -lm
+	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) tests/c/test_replay_prefix.c -o build/sanitize/test_replay_prefix -lm
 	$(CC) $(CPPFLAGS) $(SANITIZE_FLAGS) -pthread tests/c/test_hybrid_parallel.c -o build/sanitize/test_hybrid_parallel -lm
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 build/sanitize/test_segment_v2
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 build/sanitize/test_segment_discovery
@@ -1044,12 +1053,29 @@ HYBRID_ENGINE_DIR = build/segment-hybrid-colibri
 COLIBRI_SEGMENT_LIB = $(HYBRID_ENGINE_DIR)/build/segment/libcolibri_segment_edge.a
 HYBRID_ROOT = $(abspath .)
 ENGINE_MEMORY_FLAGS = -include $(HYBRID_ROOT)/src/runtime/lumabri_engine_memory_override.h
-SEGMENT_CFLAGS = $(CFLAGS) -I. -I$(ENGINE) $(OMP_FLAGS) $(ENGINE_MEMORY_FLAGS)
+# CUDA=1 (Linux, NVIDIA toolkit at CUDA_HOME) links the engine's CUDA expert
+# tier into the Segment runtime. A Qwen3.6 range then keeps its weights in RAM
+# as approved and also computes on the card. The default build has no CUDA
+# code and needs no toolkit. See docs/HOUSEHOLD_BACKENDS.md.
+CUDA ?= 0
+CUDA_HOME ?= /usr/local/cuda
+CUDA_ENGINE_OBJS = backend_cuda.o cuda_chain.o cu_xb.o cu_tier.o qwen36_tier.o
+SEGMENT_GPU_FLAGS =
+ifeq ($(CUDA),1)
+SEGMENT_GPU_FLAGS = -DLMB_SEGMENT_CUDA
+# The CUDA objects are the engine's own, unmodified, and stay outside the
+# checked engine archive: their host allocations are device bookkeeping and
+# transient staging, not resident weights, so they do not go through the
+# locked allocator that the memory boundary check enforces.
+COLIBRI_SEGMENT_CUDA_LIB = $(HYBRID_ENGINE_DIR)/libcolibri_segment_cuda.a
+OMP_LIBS += $(COLIBRI_SEGMENT_CUDA_LIB) -L$(CUDA_HOME)/lib64 -Wl,-rpath,$(CUDA_HOME)/lib64 -lcudart -lcublasLt -lcublas -lstdc++
+endif
+SEGMENT_CFLAGS = $(CFLAGS) -I. -I$(ENGINE) $(OMP_FLAGS) $(ENGINE_MEMORY_FLAGS) $(SEGMENT_GPU_FLAGS)
 SEGMENT_COMMON = segment_colibri.h src/runtime/lumabri_thread_capacity.h src/runtime/lumabri_resident.h src/runtime/lumabri_process_memory.h src/runtime/lumabri_resident_guard.h src/runtime/lumabri_backend_policy.h lumabri_segment.c lumabri_segment.h \
 		lumabri_segment_discovery.c lumabri_segment_discovery.h \
 		$(PROTO_DEPS) $(SIGN_DEPS) lumabri_sha.h $(SECURE_DEPS)
 
-HYBRID_PATCH_INPUTS = tools/prepare_gguf_adapters.py tools/prepare_draft_rows.py engine_patches/segment_draft.h tools/prepare_qwen38_mtp.py engine_patches/qwen38_draft_head.h src/runtime/lumabri_draft_head.h tools/prepare_qwen_variants.py tools/prepare_qwen_gguf.py engine_patches/qwen_gguf_source.h tools/prepare_resident_adapters.py engine_patches/make_patches.py \
+HYBRID_PATCH_INPUTS = tools/prepare_cuda_segment.py tools/prepare_gguf_adapters.py tools/prepare_draft_rows.py engine_patches/segment_draft.h tools/prepare_qwen38_mtp.py engine_patches/qwen38_draft_head.h src/runtime/lumabri_draft_head.h tools/prepare_qwen_variants.py tools/prepare_qwen_gguf.py engine_patches/qwen_gguf_source.h tools/prepare_resident_adapters.py engine_patches/make_patches.py \
 	tools/prepare_mistral_segments.py tools/prepare_glm53_gguf.py tools/prepare_kimi_gguf.py tools/prepare_inkling_gguf.py tools/prepare_qwen38_gguf.py tools/prepare_v4_gguf.py engine_patches/mistral_boundary.h \
 	engine_patches/qwen38_vision_edge.h src/runtime/lumabri_vision.h src/runtime/lumabri_image.h \
 	src/runtime/lumabri_engine_memory_override.h src/runtime/lumabri_engine_memory.h \
@@ -1065,7 +1091,7 @@ segment-options-force:
 # An installed libomp or changed build flags must invalidate both the runtime
 # archive and its bridge, without requiring users to discover make -B.
 build/segment-options: segment-options-force tools/update_build_stamp.py
-	python3 tools/update_build_stamp.py $@ '$(CC)' '$(CPPFLAGS)' '$(CFLAGS)' '$(OMP_FLAGS)' '$(OMP_LIBS)' '$(abspath $(ENGINE))' '$(ENGINE_CPU_FLAGS)' '$(ENGINE_MEMORY_FLAGS)'
+	python3 tools/update_build_stamp.py $@ '$(CC)' '$(CPPFLAGS)' '$(CFLAGS)' '$(OMP_FLAGS)' '$(OMP_LIBS)' '$(abspath $(ENGINE))' '$(ENGINE_CPU_FLAGS)' '$(ENGINE_MEMORY_FLAGS)' 'CUDA=$(CUDA)' '$(CUDA_HOME)'
 
 # Track every copied adapter/header/build input, including new upstream files,
 # deletions and preserved-mtime edits. This reads sources only, never weights.
@@ -1081,6 +1107,7 @@ $(HYBRID_ENGINE_DIR)/.prepared: Makefile build/segment-options build/segment-sou
 	python3 engine_patches/make_patches.py --engine-dir $(ENGINE) --apply-one qwen36.c --out $(HYBRID_ENGINE_DIR)/qwen36.c
 	python3 engine_patches/deepseek_v4_p2p.py $(ENGINE)/deepseek_v4.c $(HYBRID_ENGINE_DIR)/deepseek_v4.c
 	python3 tools/prepare_resident_adapters.py --copy $(HYBRID_ENGINE_DIR)
+	python3 tools/prepare_cuda_segment.py $(HYBRID_ENGINE_DIR)/qwen36.c
 	touch $@
 
 build/segment_hybrid_bridge.o: build/segment-options lumi_v4_bridge.c $(HYBRID_PATCH_INPUTS)
@@ -1106,6 +1133,16 @@ $(COLIBRI_SEGMENT_LIB): $(HYBRID_ENGINE_DIR)/.prepared build/segment_hybrid_brid
 		COLI_V4_SUPPORTED=1 CC='$(CC)' \
 		CFLAGS='-O2 $(ENGINE_CPU_FLAGS) $(CPPFLAGS) $(OMP_FLAGS) $(ENGINE_MEMORY_FLAGS) -pthread -I$(HYBRID_ROOT) -include $(HYBRID_ROOT)/lumi_v4_ext.h -DLUMABRI_P2P -DLUMIBRI_P2P' \
 		segment-edge-library
+ifeq ($(CUDA),1)
+	env -u MAKEFLAGS $(MAKE) -C $(HYBRID_ENGINE_DIR) MAKEOVERRIDES= CUDA=1 CUDA_HOME='$(CUDA_HOME)' \
+		NVCC='$(CUDA_HOME)/bin/nvcc' $(CUDA_ENGINE_OBJS)
+	cd $(HYBRID_ENGINE_DIR) && $(CC) -O2 $(ENGINE_CPU_FLAGS) $(CPPFLAGS) $(OMP_FLAGS) $(ENGINE_MEMORY_FLAGS) -pthread \
+		-I$(HYBRID_ROOT) -include $(HYBRID_ROOT)/lumi_v4_ext.h -DLUMABRI_P2P -DLUMIBRI_P2P -include pthread.h \
+		-DCOLI_SEGMENT_ADAPTER -DCOLI_EDGE_ADAPTER -DQWEN36_NO_MAIN -DCOLI_CUDA -c qwen36.c -o build/segment/qwen36.o
+	$(AR) rcs $@ $(HYBRID_ENGINE_DIR)/build/segment/qwen36.o
+	rm -f $(COLIBRI_SEGMENT_CUDA_LIB)
+	$(AR) rcs $(COLIBRI_SEGMENT_CUDA_LIB) $(addprefix $(HYBRID_ENGINE_DIR)/,$(CUDA_ENGINE_OBJS))
+endif
 	$(AR) rcs $@ build/segment_hybrid_bridge.o build/v41_adapter.o build/engine_memory.o build/image.o build/vision.o build/draft_head.o
 	python3 tools/check_engine_memory.py $@
 
@@ -1239,7 +1276,7 @@ test-relay-exec: tracker expert_node test_relay_exec fixture
 	bash ./tests/integration/relay_exec_test.sh
 
 test_swarm_fed: tests/c/test_swarm_fed.c $(PROTO_DEPS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_swarm_fed.c -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_swarm_fed.c -o $@ -lm
 
 test-swarm-fed: tracker maintainer liblumabri.so expert_node test_swarm_fed fixture
 	bash ./tests/integration/swarm_fed_exec_test.sh
@@ -1476,7 +1513,7 @@ GGUF_METADATA_DEPS = src/planner/lumabri_gguf_json.h src/planner/lumabri_gguf_me
 lumabri test_chat_ui: $(GGUF_METADATA_DEPS)
 build/test_gguf_inventory: tests/c/test_gguf_inventory.c lumabri_planner.h $(wildcard planner_adapters/*.h) $(CAPABILITY_DEPS) $(GGUF_METADATA_DEPS)
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -o $@ -lm
 .PHONY: test-gguf-inventory
 test-gguf-inventory: build/test_gguf_inventory
 	$(PYTHON) tests/integration/gguf_inventory_test.py
@@ -1494,7 +1531,7 @@ test-gguf-catalogue: lumabri
 
 build/gguf-upstream-oracle: tests/c/olmoe_upstream_oracle.c build/segment-sources build/segment-options
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(ENGINE_CPU_FLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
 
 # GNU ld wrapping verifies even accidental new read paths. Other platforms
 # exercise the same source-offline household test through their native shim.
@@ -1510,7 +1547,7 @@ test-gguf-runtime: build/gguf-upstream-oracle build/gguf-segment-oracle
 
 build/qwen-upstream-oracle: tests/c/qwen_upstream_oracle.c build/segment-sources build/segment-options
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(ENGINE_CPU_FLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
 
 lumabri test_chat_ui segment_chat: src/runtime/lumabri_chat_checkpoint.h src/runtime/lumabri_chat_format.h src/runtime/lumabri_muse_chat.h src/runtime/lumabri_mistral_chat.h
 .PHONY: test-qwen-architectures
@@ -1519,7 +1556,7 @@ build/qwen-state-oracle: tests/c/qwen_state_oracle.c $(COLIBRI_SEGMENT_LIB) buil
 
 build/test_muse_chat: tests/c/test_muse_chat.c src/runtime/lumabri_chat_format.h src/runtime/lumabri_muse_chat.h
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function $< -o $@ -lm
 
 test-qwen-architectures: build/qwen-upstream-oracle build/qwen-state-oracle build/gguf-segment-oracle segment_budget_probe test_api_compat build/test_muse_chat
 	$(PYTHON) tests/integration/qwen_architectures_test.py --engine $(ENGINE) $(QWEN_TEST_OPTIONS)
@@ -1534,11 +1571,11 @@ test-qwen-gguf: build/test_gguf_inventory build/qwen-upstream-oracle build/gguf-
 	$(PYTHON) tests/integration/qwen_native_gguf_test.py --engine $(ENGINE) $(QWEN_GGUF_TEST_OPTIONS)
 
 build/glm-upstream-oracle: tests/c/glm_upstream_oracle.c build/segment-sources build/segment-options
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(ENGINE_CPU_FLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
 
 build/test_mistral_chat: tests/c/test_mistral_chat.c src/runtime/lumabri_chat_format.h src/runtime/lumabri_mistral_chat.h
 	@mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function $< -o $@ -lm
 
 .PHONY: test-mistral-segments
 build/mistral-state-oracle: tests/c/mistral_state_oracle.c $(COLIBRI_SEGMENT_LIB) build/segment-sources build/segment-options
@@ -1557,7 +1594,7 @@ test-glm-gguf: build/test_gguf_inventory build/glm-upstream-oracle build/gguf-se
 	$(PYTHON) tests/integration/glm_native_gguf_test.py --engine $(ENGINE) $(GLM_GGUF_TEST_OPTIONS)
 
 build/glm53-upstream-oracle: tests/c/glm53_upstream_oracle.c build/segment-sources build/segment-options
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(ENGINE_CPU_FLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
 
 .PHONY: test-glm53-gguf
 build/glm53-state-oracle: tests/c/mistral_state_oracle.c $(COLIBRI_SEGMENT_LIB) build/segment-sources build/segment-options
@@ -1570,7 +1607,7 @@ test-glm53-gguf: build/test_gguf_inventory build/glm53-upstream-oracle build/ggu
 	$(PYTHON) tests/integration/glm53_native_gguf_test.py --engine $(ENGINE) $(GLM53_GGUF_TEST_OPTIONS)
 
 build/kimi-upstream-oracle: tests/c/kimi_upstream_oracle.c build/segment-sources build/segment-options
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(ENGINE_CPU_FLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
 
 build/kimi-state-oracle: tests/c/mistral_state_oracle.c $(COLIBRI_SEGMENT_LIB) build/segment-sources build/segment-options
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function $(OMP_FLAGS) -pthread -I$(ENGINE) -DLMB_STATE_FAMILY='"kimi"' $< $(COLIBRI_SEGMENT_LIB) -o $@ -lm $(OMP_LIBS)
@@ -1583,7 +1620,7 @@ test-kimi-gguf: build/test_gguf_inventory build/kimi-upstream-oracle build/gguf-
 	$(PYTHON) tests/integration/kimi_native_gguf_test.py --engine $(ENGINE) $(KIMI_GGUF_TEST_OPTIONS)
 
 build/inkling-upstream-oracle: tests/c/inkling_upstream_oracle.c build/segment-sources build/segment-options
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(ENGINE_CPU_FLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
 
 build/inkling-state-oracle: tests/c/mistral_state_oracle.c $(COLIBRI_SEGMENT_LIB) build/segment-sources build/segment-options
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function $(OMP_FLAGS) -pthread -I$(ENGINE) -DLMB_STATE_FAMILY='"inkling"' $< $(COLIBRI_SEGMENT_LIB) -o $@ -lm $(OMP_LIBS)
@@ -1595,11 +1632,11 @@ build/inkling-mixed-oracle: tests/c/qwen_mixed_oracle.c tests/c/edge_segment_gre
 test-inkling-gguf: build/test_gguf_inventory build/inkling-upstream-oracle build/gguf-segment-oracle build/inkling-state-oracle build/inkling-mixed-oracle
 	$(PYTHON) tests/integration/inkling_native_gguf_test.py --engine $(ENGINE) $(INKLING_GGUF_TEST_OPTIONS)
 build/qwen38-upstream-oracle: tests/c/qwen38_upstream_oracle.c build/segment-sources build/segment-options
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(ENGINE_CPU_FLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
 
 # The MTP head's proposals in the unmodified engine, whole model in one process.
 build/qwen38-mtp-oracle: tests/c/qwen38_mtp_oracle.c build/segment-sources build/segment-options
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(ENGINE_CPU_FLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< -o $@ -lm $(OMP_LIBS)
 
 build/qwen38-state-oracle: tests/c/mistral_state_oracle.c $(COLIBRI_SEGMENT_LIB) build/segment-sources build/segment-options
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-unused-function $(OMP_FLAGS) -pthread -I$(ENGINE) -DLMB_STATE_FAMILY='"qwen38"' $< $(COLIBRI_SEGMENT_LIB) -o $@ -lm $(OMP_LIBS)
