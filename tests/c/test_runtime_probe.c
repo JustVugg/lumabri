@@ -30,6 +30,9 @@ int main(int argc, char **argv) {
     /* This test is an ordinary build: a Segment never asks for CUDA in it. */
     assert(lmb_backend_segment_request(backend, "cuda", "qwen36") == LMB_SEG_CAP_CPU);
     assert(lmb_backend_segment_request(0, "cuda", "qwen36") == 0);
+    assert(lmb_backend_cuda_engine("qwen36") && lmb_backend_cuda_engine("qwen38"));
+    assert(lmb_backend_cuda_engine("olmoe"));
+    assert(!lmb_backend_cuda_engine("glm") && !lmb_backend_cuda_engine(NULL));
     assert(!strcmp(lmb_backend_built(), "cpu"));
     assert(!lmb_backend_matches(LMB_SEG_CAP_CUDA, LMB_SEG_CAP_CUDA));
     assert(lmb_backend_matches(0, LMB_SEG_CAP_CUDA));

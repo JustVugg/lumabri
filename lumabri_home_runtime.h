@@ -705,16 +705,16 @@ static int home_donor_launch(HomeDonor *d, int edge,char *error,size_t error_siz
         }
     }
     d->memory_unlocked = unlocked;
+    int card = !edge && d->segment_cuda && lmb_backend_cuda_engine(family->segment_id) &&
+               !(getenv("LUMABRI_GPU") && !strcmp(getenv("LUMABRI_GPU"), "off"));
     char *envv[] = {e_shim, e_vroot, e_cache, e_cas, e_tracker, e_model, e_root,
                    e_key, "LUMABRI_SEGMENT_REQUIRED=1", "LUMABRI_VERIFY=0",
                    "LUMABRI_PREFETCH=0", "LUMABRI_NO_EXEC=1",
                    "LUMABRI_ENGINE_BACKEND=cpu",
                    /* The plan stays a CPU RAM plan. A CUDA runtime may also
-                    * compute a Qwen3.6 range on the card; LUMABRI_GPU=off keeps
+                    * compute a Qwen3.6 or Qwen3.8 range on the card; LUMABRI_GPU=off keeps
                     * the card untouched. The chat host's Edge stays on the CPU. */
-                   !edge && d->segment_cuda && !strcmp(family->segment_id, "qwen36") &&
-                       !(getenv("LUMABRI_GPU") && !strcmp(getenv("LUMABRI_GPU"), "off"))
-                       ? "LUMABRI_SEGMENT_GPU=cuda" : "LUMABRI_SEGMENT_GPU=off",
+                   card ? "LUMABRI_SEGMENT_GPU=cuda" : "LUMABRI_SEGMENT_GPU=off",
                    e_log,
                    edge ? e_limit : "LUMABRI_HOME_SEGMENT=1", e_omp, e_omp_limit, e_hybrid, e_accelerator,
                    e_local,

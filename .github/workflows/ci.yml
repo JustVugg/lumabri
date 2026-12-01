@@ -290,6 +290,32 @@ jobs:
           path: |
             lumabri/build/kubernetes-workers.json
             lumabri/build/container-candidate/manifest.json
+  linux-cuda-build:
+    # No hosted runner has an NVIDIA card. This proves that the CUDA variant
+    # compiles, links against the toolkit and reports itself; computing on a
+    # card is measured on real hardware (docs/HOUSEHOLD_BACKENDS.md).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container: nvidia/cuda:12.8.1-devel-ubuntu24.04
+    defaults:
+      run:
+        working-directory: lumabri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lumabri
+      - uses: actions/checkout@v4
+        with:
+          repository: JustVugg/colibri
+          ref: 704a3f68184b78367a04cb5526e428dc2f90f05b
+          path: colibri
+      - name: Build the Segment runtime with the CUDA tier
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3 make
+          make segment_node segment_chat CUDA=1 CUDA_ARCH=portable ENGINE=../colibri/c -j"$(nproc)"
+      - name: The runtime reports what it was built with
+        run: test "$(./segment_node --backends)" = "cpu cuda"
   windows-network-helper:
     # Validate the permission helper without changing runner firewall rules.
     # This does not certify a native Windows model runtime.

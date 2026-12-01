@@ -4,8 +4,10 @@
 #define LUMABRI_RUNTIME_PROBE_H
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "src/runtime/lumabri_backend_engines.h"
 #ifdef _WIN32
 #include "src/runtime/lumabri_process_probe_windows.h"
 #else

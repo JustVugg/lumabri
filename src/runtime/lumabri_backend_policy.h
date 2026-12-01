@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "lumabri_segment.h"
+#include "src/runtime/lumabri_backend_engines.h"
 
 #define LMB_EXEC_BACKEND_MASK (LMB_SEG_CAP_CPU | LMB_SEG_CAP_CUDA | \
     LMB_SEG_CAP_HIP | LMB_SEG_CAP_METAL | LMB_SEG_CAP_VULKAN)
@@ -41,7 +42,7 @@ static inline uint64_t lmb_backend_segment_request(uint64_t policy, const char *
                                                    const char *engine_id) {
 #ifdef LMB_SEGMENT_CUDA
     if (policy == LMB_SEG_CAP_CPU && gpu && !strcmp(gpu, "cuda") &&
-        engine_id && !strcmp(engine_id, "qwen36"))
+        lmb_backend_cuda_engine(engine_id))
         return policy | LMB_SEG_CAP_CUDA;
 #else
     (void)gpu; (void)engine_id;
