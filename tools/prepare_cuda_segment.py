@@ -307,6 +307,14 @@ def olmoe(path):
     leaves the head out.
     """
     import re
+    # A draft block is verified in steps of eight rows because the engine runs
+    # up to that many with a decode step's kernels. The two limits are read
+    # here so that an engine that changes either stops the build instead of
+    # changing what a draft's rows are.
+    here = path[:-len("olmoe.c")]
+    for name, line in (("cuda_chain.cu", "#define CC_ATTN_DEC_ROWS 8 "), ("cuda_chain.h", "#define CC_MOE_FRAME_ROWS 8\n")):
+        if open(here + name, encoding="utf-8").read().count(line) != 1:
+            raise SystemExit(f"{name}: expected exactly one '{line.strip()}'")
     chain = path[:-len("olmoe.c")] + "olmoe_cuda_chain.h"
     text = open(chain, encoding="utf-8").read()
     if "LMB_OCC_LO" in text:
@@ -377,7 +385,9 @@ def olmoe(path):
                 "    int lmb_state_lost;   /* its rows were on a device that was lost */\n} OlmoeSegmentSession;")
     helper = (
         "#ifdef COLI_CUDA\n"
-        "#define LMB_OLMOE_SEGMENT_BACKENDS (COLI_SEGMENT_CAP_CPU | COLI_SEGMENT_CAP_CUDA)\n"
+        "#define LMB_OLMOE_SEGMENT_BACKENDS (COLI_SEGMENT_CAP_CPU | COLI_SEGMENT_CAP_CUDA)\n"        "/* The rows of one step the chain still runs with a decode step's kernels: the engine's\n"
+        " * CC_ATTN_DEC_ROWS and CC_MOE_FRAME_ROWS, both read where the build copy is prepared. */\n"
+        "#define LMB_OLMOE_VERIFY_ROWS 8u\n"
         "/* Lumabri: the chain keeps a conversation's newest KV rows on the card and brings them\n"
         " * to the host when asked. They go back to the session that owns them before another one\n"
         " * runs and before anything reads or replaces them (tools/prepare_cuda_segment.py). */\n"
@@ -415,7 +425,8 @@ def olmoe(path):
         "    for (int i = 0; i < model->c.n_layers; i++) if (ch->kv_valid[i] > position) ch->kv_valid[i] = position;\n"
         "    engine->lmb_chain_owner = session;\n"
         "    lmb_occ_lost = 0;\n"
-        "    if (occ_forward(model, (const int *)request->token_ids, rows, count, position, 1, NULL)) return 1;\n"
+        "    const int *lmb_ids = request->token_ids ? (const int *)request->token_ids + (position - (int)request->position) : NULL;\n"
+        "    if (occ_forward(model, lmb_ids, rows, count, position, 1, NULL)) return 1;\n"
         "    engine->lmb_chain_owner = NULL;\n"
         "    if (lmb_occ_lost) { session->lmb_state_lost = 1; return -1; }\n"
         "    occ_cpu_step(model, position);\n"
@@ -449,15 +460,32 @@ def olmoe_finish(path, text):
         "    int lmb_failed = 0;\n"
         "    if (request->reserved_u64[0] == LMB_SEGMENT_RUN_PROVISIONAL) {\n"
         "        size_t width = request->input_bytes / sizeof(float) / request->rows;\n"
-        "        for (uint32_t row = 0; row < request->rows && !lmb_failed; row++) {\n"
-        "            int lmb_ran = 0;\n"
-        "            model->kv_len = (int)(session->position + row);\n"
+        "        int lmb_block = 0;\n"
         "#ifdef COLI_CUDA\n"
-        "            lmb_ran = lmb_olmoe_chain_run(engine, session, request, (float *)request->output + (size_t)row * width, 1,\n"
-        "                                          (int)(request->position + row));\n"
+        "        /* Up to LMB_OLMOE_VERIFY_ROWS rows the chain runs a step with the kernels of a\n"
+        "         * decode step (the engine's own limit for a verify), so those rows are the rows\n"
+        "         * it gives one at a time, byte for byte, and they cost one launch. A larger\n"
+        "         * block goes in steps of that many. The CPU's batched forward is a different\n"
+        "         * kernel from its decode step and stays row by row. */\n"
+        "        for (uint32_t lmb_at = 0; lmb_at < request->rows; lmb_at += LMB_OLMOE_VERIFY_ROWS) {\n"
+        "            uint32_t lmb_n = request->rows - lmb_at < LMB_OLMOE_VERIFY_ROWS ? request->rows - lmb_at : LMB_OLMOE_VERIFY_ROWS;\n"
+        "            int lmb_ran = lmb_olmoe_chain_run(engine, session, request, (float *)request->output + (size_t)lmb_at * width,\n"
+        "                                              (int)lmb_n, (int)(request->position + lmb_at));\n"
         "            if (lmb_ran < 0) { lmb_failed = 1; break; }\n"
+        "            if (!lmb_ran) {   /* the CPU from this row on: the host holds every row below it */\n"
+        "                for (uint32_t row = lmb_at; row < request->rows; row++) {\n"
+        "                    model->kv_len = (int)(session->position + row);\n"
+        "                    layers_forward_range(model, (float *)request->output + (size_t)row * width, 1,\n"
+        "                                         (int)(request->position + row), (int)engine->layer_begin,\n"
+        "                                         (int)engine->layer_end, 0);\n"
+        "                }\n"
+        "                break;\n"
+        "            }\n"
+        "        }\n"
+        "        lmb_block = 1;\n"
         "#endif\n"
-        "            if (!lmb_ran)\n"
+        "        for (uint32_t row = 0; row < request->rows && !lmb_block && !lmb_failed; row++) {\n"
+        "            model->kv_len = (int)(session->position + row);\n"
         "            layers_forward_range(model, (float *)request->output + (size_t)row * width, 1,\n"
         "                                 (int)(request->position + row), (int)engine->layer_begin,\n"
         "                                 (int)engine->layer_end, 0);\n"
@@ -511,10 +539,25 @@ def olmoe_finish(path, text):
                 "    OlmoeSegmentSession *session = (OlmoeSegmentSession *)session_impl;\n    ColiSegmentSnapshotHeader header;\n"
                 "#ifdef COLI_CUDA\n    if (session) {\n" + (settle % 0).replace("#ifdef COLI_CUDA\n", "").replace("#endif\n", "") + "    }\n#endif\n")
     text = once(text, "    session->position = header.position;\n", "    session->position = header.position; session->lmb_state_lost = 0;\n")
-    # A rewind keeps the rows below the new position; the chain settles first so
-    # the host holds them, and the next run uploads what it needs again.
+    # A rewind keeps the rows below the new position. Where the chain holds
+    # this session's rows they stay on the card: the rows it still owns end at
+    # the new position, exactly as the engine's own step from an earlier
+    # position leaves them, and nothing is read down or sent up again. A
+    # rejected draft therefore costs its rows and no transfer.
     text = once(text, '            error, error_size, "OLMoE Segment cannot rewind forwards");\n    session->position = (uint32_t)position;\n',
-                '            error, error_size, "OLMoE Segment cannot rewind forwards");\n' + settle % 0 +
+                '            error, error_size, "OLMoE Segment cannot rewind forwards");\n'
+                "#ifdef COLI_CUDA\n"
+                "    pthread_mutex_lock(&session->engine->run_lock);\n"
+                "    if (session->engine->lmb_chain_owner == session && g_occ && g_occ->ok && !g_occ->failed) {\n"
+                "        OccChain *ch = g_occ; int lmb_to = (int)position;\n"
+                "        for (int i = 0; i < session->engine->model.c.n_layers; i++)\n"
+                "            if (ch->kv_valid[i] > lmb_to) ch->kv_valid[i] = lmb_to;\n"
+                "        if (ch->host_kv > lmb_to) ch->host_kv = lmb_to;\n"
+                "    } else if (session->engine->lmb_chain_owner == session) {\n"
+                "        lmb_olmoe_chain_settle(session->engine, 0);\n"
+                "    }\n"
+                "    pthread_mutex_unlock(&session->engine->run_lock);\n"
+                "#endif\n"
                 "    session->position = (uint32_t)position;\n")
     # The card for this range, before the model is loaded: the engine starts
     # its chain at the end of the load.

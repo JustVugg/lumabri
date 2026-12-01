@@ -5,6 +5,15 @@ a tag stay under Unreleased until a new tag is created.
 
 ## Unreleased
 
+- Drafts no longer slow an OLMoE Segment that computes on a CUDA card. A
+  block of draft rows runs on the card in steps of up to 8 rows, the engine's
+  own limit for rows it computes with a decode step's kernels, and a
+  rolled-back session keeps its rows on the card instead of reading them down
+  and sending them up again. Measured on the real OLMoE checkpoint: steps of
+  up to 8 rows give the bytes single rows give, replies with drafts are the
+  replies without them, and they take the same time; before, a reply with
+  many rejected drafts took up to three times longer. `segment-range-probe`
+  takes a block size to compare the two (docs/DRAFTS.md).
 - A chat with a Qwen3.6-family or GLM model ends where the model ends its
   turn. The pinned engine's Edge adapters for these families report no end
   token, so a household chat ran to its token limit and wrote the next turn

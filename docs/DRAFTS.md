@@ -80,10 +80,22 @@ engine by `tools/prepare_draft_rows.py`; the upstream checkout is untouched):
   means no drafts for this session), and the adapter refuses a larger block
   before touching state. OLMoE's rollback needs no memory. The chatter uses
   the smallest offer along the chain.
-- Both run a provisional block **one row at a time**, with the forward a
-  decode step uses. Every kept row is therefore bit for bit the row plain
-  decode computes; a batched forward would be a different kernel and could
-  differ in the last bits. The saving is network rounds, not compute.
+- On the CPU both run a provisional block **one row at a time**, with the
+  forward a decode step uses. Every kept row is therefore bit for bit the row
+  plain decode computes; the CPU's batched forward is a different kernel and
+  differs in the last bits (measured on the real OLMoE checkpoint: blocks of
+  8 rows differ from single rows). The saving is network rounds, not compute.
+- **OLMoE on a CUDA card** (the engine's chain, `HOUSEHOLD_BACKENDS.md`) runs
+  a block in steps of up to 8 rows. Up to that many rows the engine's chain
+  uses the kernels of a decode step: it is the engine's own limit for a
+  verify (`CC_ATTN_DEC_ROWS`, `CC_MOE_FRAME_ROWS`), and the build stops if
+  the pinned engine changes either. Measured on the real checkpoint with
+  `build/segment-range-probe … BLOCK`: runs of 2, 3, 4, 5 and 8 rows give the
+  bytes single rows give, from position 1 to 400, on the whole model and on
+  partial ranges; runs of 9 and more do not, which is why a larger block is
+  split. A row then costs 1.3 ms in runs of 8 against 2.5 ms alone. A
+  rollback leaves the session's rows on the card and only lowers the position
+  they are trusted to: a rejected draft costs its rows and no transfer.
 - Families without a rollback (GLM, GLM-5.3, Inkling, Kimi, Qwen3.6, DeepSeek
   V4 and V4.1) do not offer provisional rows and decode as before.
 
@@ -287,6 +299,26 @@ reduced random fixtures:
 - a chain with one segment that does not offer provisional rows decodes
   without drafts.
 
-Not verified: any real checkpoint, acceptance on real text, wall-clock gain,
+Measured on a real checkpoint (OLMoE-1B-7B Q4_K_M, whole model in one
+Segment on a 24 GB CUDA card, Edge on the same computer, greedy, prompt
+lookup, blocks of 5, 8 and 16 rows): four replies of 9 to 143 tokens are the
+replies without drafts, character for character.
+
+| Reply | Tokens | Rounds | Draft rows accepted |
+|---|---|---|---|
+| one sentence | 8 | 5 | 3 of 4 |
+| a paragraph repeated twice | 68 | 15 (11 with blocks of 8) | 54 of 56 |
+| a function rewritten and explained | 142 | 116 | 27 of 92 |
+| free text | 127 | 125 | 3 of 36 |
+
+On one computer there is no network round to save, and the replies take the
+time they take without drafts (0.6 to 1.1 s each, within the run-to-run
+spread): drafts cost nothing there and gain nothing. Before the card ran a
+block as one step and kept a rolled-back session's rows, the same replies
+took up to three times longer with drafts on.
+
+Not verified: the gain over a real network link (it is the rounds saved times
+the link's round trip, and has not been timed between two computers), the
+Qwen3.8 head on a real checkpoint (the real GGUF used here carries no head),
 relay transport, failover in the middle of a block (it takes the existing
 recovery path, which the failover gates cover without drafts).
