@@ -150,6 +150,13 @@ test_host_session_pool: tests/c/test_host_session_pool.c lumabri src/runtime/lum
 test_host_drain: tests/c/test_host_drain.c lumabri src/runtime/lumabri_host_sessions.h src/runtime/lumabri_host_control.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_host_drain.c src/ui/lumabri_tui.c $(MACHINE_SRC) lumabri_run_gate.c -o $@ -lm
 
+.PHONY: test-stop-fold
+test-stop-fold: tests/c/test_stop_fold.c engine_patches/stop_fold.h
+	mkdir -p build/tests
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/c/test_stop_fold.c -o build/tests/stop-fold -lm
+	./build/tests/stop-fold
+test: test-stop-fold
+
 .PHONY: test-runtime-probe
 test-runtime-probe: tests/c/test_runtime_probe.c lumabri_runtime_probe.h src/runtime/lumabri_process_probe_windows.h src/runtime/lumabri_backend_policy.h lumabri_segment.h
 	mkdir -p build/tests
@@ -1075,7 +1082,7 @@ SEGMENT_COMMON = segment_colibri.h src/runtime/lumabri_thread_capacity.h src/run
 		lumabri_segment_discovery.c lumabri_segment_discovery.h \
 		$(PROTO_DEPS) $(SIGN_DEPS) lumabri_sha.h $(SECURE_DEPS)
 
-HYBRID_PATCH_INPUTS = tools/prepare_cuda_segment.py tools/prepare_gguf_adapters.py tools/prepare_draft_rows.py engine_patches/segment_draft.h tools/prepare_qwen38_mtp.py engine_patches/qwen38_draft_head.h src/runtime/lumabri_draft_head.h tools/prepare_qwen_variants.py tools/prepare_qwen_gguf.py engine_patches/qwen_gguf_source.h tools/prepare_resident_adapters.py engine_patches/make_patches.py \
+HYBRID_PATCH_INPUTS = tools/prepare_stop_tokens.py engine_patches/stop_fold.h tools/prepare_cuda_segment.py tools/prepare_gguf_adapters.py tools/prepare_draft_rows.py engine_patches/segment_draft.h tools/prepare_qwen38_mtp.py engine_patches/qwen38_draft_head.h src/runtime/lumabri_draft_head.h tools/prepare_qwen_variants.py tools/prepare_qwen_gguf.py engine_patches/qwen_gguf_source.h tools/prepare_resident_adapters.py engine_patches/make_patches.py \
 	tools/prepare_mistral_segments.py tools/prepare_glm53_gguf.py tools/prepare_kimi_gguf.py tools/prepare_inkling_gguf.py tools/prepare_qwen38_gguf.py tools/prepare_v4_gguf.py engine_patches/mistral_boundary.h \
 	engine_patches/qwen38_vision_edge.h src/runtime/lumabri_vision.h src/runtime/lumabri_image.h \
 	src/runtime/lumabri_engine_memory_override.h src/runtime/lumabri_engine_memory.h \
@@ -1107,6 +1114,7 @@ $(HYBRID_ENGINE_DIR)/.prepared: Makefile build/segment-options build/segment-sou
 	python3 engine_patches/make_patches.py --engine-dir $(ENGINE) --apply-one qwen36.c --out $(HYBRID_ENGINE_DIR)/qwen36.c
 	python3 engine_patches/deepseek_v4_p2p.py $(ENGINE)/deepseek_v4.c $(HYBRID_ENGINE_DIR)/deepseek_v4.c
 	python3 tools/prepare_resident_adapters.py --copy $(HYBRID_ENGINE_DIR)
+	python3 tools/prepare_stop_tokens.py $(HYBRID_ENGINE_DIR)
 	python3 tools/prepare_cuda_segment.py $(HYBRID_ENGINE_DIR)/qwen36.c
 	touch $@
 

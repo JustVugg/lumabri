@@ -5,6 +5,16 @@ a tag stay under Unreleased until a new tag is created.
 
 ## Unreleased
 
+- A chat with a Qwen3.6-family or GLM model ends where the model ends its
+  turn. The pinned engine's Edge adapters for these families report no end
+  token, so a household chat ran to its token limit and wrote the next turn
+  itself after `<|im_end|>`. Each of these Edges now collects the stop tokens
+  the engine already knows (the template's terminators and the ones the
+  checkpoint declares), reports the first as its end token and folds the
+  others into it where it hands logits out, so any sampler ends the reply at
+  any of them. Measured on the real Qwen3.6 35B GGUF: a reply that used all
+  250 allowed tokens now ends after 166 with `finish_reason: stop`. The engine
+  is unchanged (`tools/prepare_stop_tokens.py` edits the build copy).
 - A DeepSeek V4 GGUF range computes on its real weights in an AVX2 build. The
   pinned engine's Segment adapter opens the plain expert store, whose lookup
   reads a GGUF expert's matrices but leaves out the step the engine's other
