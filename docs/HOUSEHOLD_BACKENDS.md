@@ -63,12 +63,21 @@ card) and a second, CPU-only computer 55 to 70 ms away (layers 0 to 11, chat
 host): 192 ms per token, against 280 ms for a comparable split with both on
 the CPU. Not measured: other cards, several cards, Windows.
 
-Qwen3.8 (Flash-Next GGUF, IQ2_XS): the tier starts for a 29-layer range (28
-layers' experts and the dense matrices on the card, one layer on the CPU), but
-no generation has been measured with it. On the two computers available the
-model only fits when that range fills the donor's budget: the Segment started
-again on the CPU by itself and the household answered at about 0.56 s per
-token, as without a card.
+Qwen3.8 (Flash-Next GGUF, IQ2_XS), layers 0 to 29 alone on that computer
+(`build/segment-range-probe`, the same fixed rows on the CPU and on the card):
+184 ms a decode row on the CPU, 44 ms with the tier (28 layers' experts and
+the dense matrices on the card, one layer on the CPU). Against the engine's
+exact reference (`GQ_EXACT=1`) the card's rows differ by 2.5% (RMS) and the
+CPU's own fast kernels by 1.8%. No whole reply was generated with the card
+for this model: on the two computers available it only fits when that range
+fills the donor's budget, which leaves no room for the card's host memory.
+There the Segment started again on the CPU by itself and the household
+answered at about 0.56 s per token, as without a card.
+
+`make build/segment-range-probe` builds that tool: one layer range of a real
+checkpoint through the Segment interface, with fixed rows, its outputs to a
+file. It lets a computer that cannot hold a whole model compare a range on
+the CPU and on a card.
 
 ### The chain on the card (Qwen3.6, OLMoE)
 

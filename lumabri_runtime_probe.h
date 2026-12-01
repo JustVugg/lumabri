@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "src/runtime/lumabri_backend_engines.h"
 #ifdef _WIN32
 #include "src/runtime/lumabri_process_probe_windows.h"
 #else
@@ -85,16 +86,6 @@ static int lmb_runtime_thread_capacity(const char *binary, unsigned *capacity) {
     if (end != reply + used - 1 || !value || value > 256) return -1;
     *capacity = (unsigned)value;
     return 0;
-}
-
-/* Host memory a Segment computing on a card must still have free after
- * loading: the frames' buffers grow with the first requests (measured: about
- * 70 MB for a small model). */
-#define LMB_CUDA_RUN_BYTES (UINT64_C(256) << 20)
-/* The engines whose Segment can compute on a CUDA card. */
-static inline int lmb_backend_cuda_engine(const char *engine_id) {
-    return engine_id && (!strcmp(engine_id, "qwen36") || !strcmp(engine_id, "qwen38") ||
-                         !strcmp(engine_id, "olmoe"));
 }
 
 /* 1 when the installed Segment runtime links the CUDA tier. A runtime that

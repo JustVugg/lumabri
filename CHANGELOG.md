@@ -36,8 +36,11 @@ a tag stay under Unreleased until a new tag is created.
   whose range fills the approved RAM budget has no room for the CUDA
   runtime's own host memory: it now says so and starts again on the CPU by
   itself, where before it loaded everything and then stopped over its budget. `CUDA_ARCH=portable` builds without a card present, and CI now
-  compiles and links the CUDA variant. Generation on a card is measured for
-  Qwen3.6 only (docs/HOUSEHOLD_BACKENDS.md).
+  compiles and links the CUDA variant. Measured on the real Qwen3.8 GGUF,
+  layers 0 to 29: 44 ms a decode row with the card against 184 ms on the CPU,
+  with rows as close to the engine's exact reference as the CPU's own fast
+  kernels are; no whole reply was generated with the card for this model
+  (docs/HOUSEHOLD_BACKENDS.md).
 - A range is reserved for its own tensors when the layer map is known. The
   guard charged every range a proportional share of the checkpoint plus 5% of
   the whole, which assumes equal layers. In a checkpoint where one layer holds

@@ -1553,6 +1553,11 @@ endif
 build/gguf-segment-oracle: tests/c/edge_segment_greedy.c $(COLIBRI_SEGMENT_LIB) build/segment-sources build/segment-options
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $(GGUF_READ_GUARD) $< $(COLIBRI_SEGMENT_LIB) -o $@ -lm $(OMP_LIBS)
 
+# One range of a real checkpoint on the CPU or on a card, with fixed rows; see
+# docs/HOUSEHOLD_BACKENDS.md. Not part of a test target: it needs a checkpoint.
+build/segment-range-probe: tests/c/segment_range_probe.c $(COLIBRI_SEGMENT_LIB) build/segment-sources build/segment-options
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(OMP_FLAGS) -pthread -I$(ENGINE) $< $(COLIBRI_SEGMENT_LIB) -o $@ -lm $(OMP_LIBS)
+
 test-gguf-runtime: build/gguf-upstream-oracle build/gguf-segment-oracle
 	$(PYTHON) tests/integration/gguf_runtime_test.py --upstream build/gguf-upstream-oracle --segment build/gguf-segment-oracle
 

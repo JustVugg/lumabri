@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "lumabri_segment.h"
-#include "lumabri_runtime_probe.h"
+#include "src/runtime/lumabri_backend_engines.h"
 
 #define LMB_EXEC_BACKEND_MASK (LMB_SEG_CAP_CPU | LMB_SEG_CAP_CUDA | \
     LMB_SEG_CAP_HIP | LMB_SEG_CAP_METAL | LMB_SEG_CAP_VULKAN)
