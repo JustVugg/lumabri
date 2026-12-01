@@ -1112,6 +1112,7 @@ $(HYBRID_ENGINE_DIR)/.prepared: Makefile build/segment-options build/segment-sou
 	python3 tools/prepare_resident_adapters.py --copy $(HYBRID_ENGINE_DIR)
 	python3 tools/prepare_cuda_segment.py $(HYBRID_ENGINE_DIR)/qwen36.c
 	python3 tools/prepare_cuda_segment.py $(HYBRID_ENGINE_DIR)/qwen38.c
+	python3 tools/prepare_cuda_segment.py $(HYBRID_ENGINE_DIR)/olmoe.c
 	touch $@
 
 build/segment_hybrid_bridge.o: build/segment-options lumi_v4_bridge.c $(HYBRID_PATCH_INPUTS)
@@ -1146,7 +1147,10 @@ ifeq ($(CUDA),1)
 	cd $(HYBRID_ENGINE_DIR) && $(CC) -O2 $(ENGINE_CPU_FLAGS) $(CPPFLAGS) $(OMP_FLAGS) $(ENGINE_MEMORY_FLAGS) -pthread \
 		-I$(HYBRID_ROOT) -include $(HYBRID_ROOT)/lumi_v4_ext.h -DLUMABRI_P2P -DLUMIBRI_P2P -include pthread.h \
 		-DCOLI_SEGMENT_ADAPTER -DCOLI_EDGE_ADAPTER -DQWEN38_NO_MAIN -DCOLI_CUDA -c qwen38.c -o build/segment/qwen38.o
-	$(AR) rcs $@ $(HYBRID_ENGINE_DIR)/build/segment/qwen36.o $(HYBRID_ENGINE_DIR)/build/segment/qwen38.o
+	cd $(HYBRID_ENGINE_DIR) && $(CC) -O2 $(ENGINE_CPU_FLAGS) $(CPPFLAGS) $(OMP_FLAGS) $(ENGINE_MEMORY_FLAGS) -pthread \
+		-I$(HYBRID_ROOT) -include $(HYBRID_ROOT)/lumi_v4_ext.h -DLUMABRI_P2P -DLUMIBRI_P2P -include pthread.h \
+		-DCOLI_SEGMENT_ADAPTER -DCOLI_EDGE_ADAPTER -DOLMOE_NO_MAIN -DCOLI_CUDA -c olmoe.c -o build/segment/olmoe.o
+	$(AR) rcs $@ $(HYBRID_ENGINE_DIR)/build/segment/qwen36.o $(HYBRID_ENGINE_DIR)/build/segment/qwen38.o $(HYBRID_ENGINE_DIR)/build/segment/olmoe.o
 	rm -f $(COLIBRI_SEGMENT_CUDA_LIB)
 	$(AR) rcs $(COLIBRI_SEGMENT_CUDA_LIB) $(addprefix $(HYBRID_ENGINE_DIR)/,$(CUDA_ENGINE_OBJS))
 endif

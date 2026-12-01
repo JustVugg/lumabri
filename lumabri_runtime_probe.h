@@ -89,7 +89,8 @@ static int lmb_runtime_thread_capacity(const char *binary, unsigned *capacity) {
 
 /* The engines whose Segment can compute on a CUDA card. */
 static inline int lmb_backend_cuda_engine(const char *engine_id) {
-    return engine_id && (!strcmp(engine_id, "qwen36") || !strcmp(engine_id, "qwen38"));
+    return engine_id && (!strcmp(engine_id, "qwen36") || !strcmp(engine_id, "qwen38") ||
+                         !strcmp(engine_id, "olmoe"));
 }
 
 /* 1 when the installed Segment runtime links the CUDA tier. A runtime that
