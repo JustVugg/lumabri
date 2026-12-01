@@ -5,6 +5,16 @@ a tag stay under Unreleased until a new tag is created.
 
 ## Unreleased
 
+- A chat with a Qwen3.6-family or GLM model ends where the model ends its
+  turn. The pinned engine's Edge adapters for these families report no end
+  token, so a household chat ran to its token limit and wrote the next turn
+  itself after `<|im_end|>`. Each of these Edges now collects the stop tokens
+  the engine already knows (the template's terminators and the ones the
+  checkpoint declares), reports the first as its end token and folds the
+  others into it where it hands logits out, so any sampler ends the reply at
+  any of them. Measured on the real Qwen3.6 35B GGUF: a reply that used all
+  250 allowed tokens now ends after 166 with `finish_reason: stop`. The engine
+  is unchanged (`tools/prepare_stop_tokens.py` edits the build copy).
 - A Qwen3.6 or OLMoE range runs as the engine's chain on a CUDA card. The
   engine's chain is written for a whole model; Lumabri's build copy bounds it
   by the Segment's layers and leaves the lm_head out. A conversation's state
