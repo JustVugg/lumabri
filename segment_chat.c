@@ -2628,6 +2628,7 @@ static int segment_serve_loop(ColiEdgeEngine *edge,
 static int segment_chat_main(int argc,char **argv) {
 #else
 int main(int argc, char **argv) {
+    lmb_rv_adopt_args(argc, argv);
 #endif
     if (argc == 2 && !strcmp(argv[1], "--thread-capacity")) {
         printf("%u\n", lmb_engine_thread_capacity());

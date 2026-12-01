@@ -150,6 +150,13 @@ test_host_session_pool: tests/c/test_host_session_pool.c lumabri src/runtime/lum
 test_host_drain: tests/c/test_host_drain.c lumabri src/runtime/lumabri_host_sessions.h src/runtime/lumabri_host_control.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/test_host_drain.c src/ui/lumabri_tui.c $(MACHINE_SRC) lumabri_run_gate.c -o $@ -lm
 
+.PHONY: test-rendezvous
+test-rendezvous: tests/c/rendezvous_probe.c tests/integration/rendezvous_test.py src/runtime/lumabri_rendezvous.h src/protocol/lumabri_rendezvous_wire.h lumabri_proto.h tracker
+	mkdir -p build/tests
+	$(CC) $(CPPFLAGS) $(CFLAGS) -pthread tests/c/rendezvous_probe.c -o build/tests/rendezvous-probe -lm
+	$(PYTHON) tests/integration/rendezvous_test.py
+test: test-rendezvous
+
 .PHONY: test-runtime-probe
 test-runtime-probe: tests/c/test_runtime_probe.c lumabri_runtime_probe.h src/runtime/lumabri_process_probe_windows.h src/runtime/lumabri_backend_policy.h lumabri_segment.h
 	mkdir -p build/tests

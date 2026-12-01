@@ -88,6 +88,12 @@ static inline ptrdiff_t lmb_socket_receive(LmbSocket fd,void *data,size_t size) 
     int n=recv(fd,(char *)data,size>INT_MAX ? INT_MAX : (int)size,0);
     return n==SOCKET_ERROR ? lmb_socket_error() : n;
 }
+/* The next bytes without taking them, and the end of this side's writes. */
+static inline ptrdiff_t lmb_socket_peek(LmbSocket fd,void *data,size_t size) {
+    int n=recv(fd,(char *)data,size>INT_MAX ? INT_MAX : (int)size,MSG_PEEK);
+    return n==SOCKET_ERROR ? lmb_socket_error() : n;
+}
+static inline void lmb_socket_half_close(LmbSocket fd) { (void)shutdown(fd,SD_SEND); }
 static inline int lmb_socket_wait(LmbSocket fd,int writing,int timeout_ms) {
     fd_set ready,errors; FD_ZERO(&ready); FD_ZERO(&errors);
     FD_SET(fd,&ready); FD_SET(fd,&errors);
@@ -151,6 +157,11 @@ static inline ptrdiff_t lmb_socket_send(LmbSocket fd,const void *data,size_t siz
 static inline ptrdiff_t lmb_socket_receive(LmbSocket fd,void *data,size_t size) {
     return recv(fd,data,size,0);
 }
+/* The next bytes without taking them, and the end of this side's writes. */
+static inline ptrdiff_t lmb_socket_peek(LmbSocket fd,void *data,size_t size) {
+    return recv(fd,data,size,MSG_PEEK);
+}
+static inline void lmb_socket_half_close(LmbSocket fd) { (void)shutdown(fd,SHUT_WR); }
 static inline int lmb_socket_wait(LmbSocket fd,int writing,int timeout_ms) {
     struct pollfd p={fd,writing ? POLLOUT : POLLIN,0};
     int n=poll(&p,1,timeout_ms);

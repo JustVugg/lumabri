@@ -30,6 +30,7 @@
 #include <string.h>
 #include <time.h>
 #include "src/protocol/lumabri_wire.h"
+#include "src/protocol/lumabri_rendezvous_wire.h"
 
 /* ---- full-buffer socket I/O ------------------------------------------- */
 
@@ -591,7 +592,7 @@ static LMB_MAYBE_UNUSED const char *lmb_connect_why(void) {
 /* addr is "host:port". Bounded connect: an unreachable peer must cost
  * `timeout_ms`, not the kernel's minutes — the caller has a relay to fall
  * back to. Returns a blocking fd with TCP_NODELAY, or -1. */
-static LmbSocket lmb_connect_ms_io(const char *addr, int timeout_ms, int io_timeout_ms) {
+static LmbSocket lmb_connect_raw(const char *addr, int timeout_ms, int io_timeout_ms) {
     char host[256];
     lmb_connect_errno = 0;
     if (!addr || timeout_ms <= 0 || io_timeout_ms <= 0) {
@@ -639,11 +640,124 @@ static LmbSocket lmb_connect_ms_io(const char *addr, int timeout_ms, int io_time
         if (lmb_socket_now_ms() >= until) break;
     }
     freeaddrinfo(res);
-    if (fd != LMB_INVALID_SOCKET && lmb_enc_wrap && lmb_enc_wrap(fd, 1, addr)) {
-        lmb_connect_errno = errno; lmb_close(fd); fd = LMB_INVALID_SOCKET;
-    }
     if (fd == LMB_INVALID_SOCKET) errno = lmb_connect_errno;
     return fd;
+}
+
+/* One text line of the rendezvous, without its newline. */
+static int lmb_rv_read_line(LmbSocket fd, char *line, size_t cap, int timeout_ms) {
+    size_t used = 0;
+    uint64_t until = lmb_socket_now_ms() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 1);
+    while (used + 1 < cap) {
+        uint64_t now = lmb_socket_now_ms();
+        if (now >= until) { errno = ETIMEDOUT; return -1; }
+        int ready = lmb_socket_wait(fd, 0, (int)(until - now));
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready <= 0) { if (!ready) errno = ETIMEDOUT; return -1; }
+        char c; ptrdiff_t got = lmb_socket_receive(fd, &c, 1);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) { if (!got) errno = ECONNRESET; return -1; }
+        if (c == '\n') { line[used] = 0; return 0; }
+        line[used++] = c;
+    }
+    errno = EMSGSIZE; return -1;
+}
+
+/* Whether a rendezvous could stand in for a direct connection to addr: the
+ * household named its tracker, and addr is neither that tracker nor this
+ * computer. */
+static const char *lmb_rv_tracker(const char *addr) {
+    const char *via = getenv("LUMABRI_RELAY_TRACKER");
+    if (!via || !*via || !strcmp(via, addr)) return NULL;
+    if (!strncmp(addr, "127.", 4) || !strncmp(addr, "localhost:", 10) || !strncmp(addr, "[::1]", 5)) return NULL;
+    return via;
+}
+
+/* The stream to addr through the tracker's rendezvous, in the clear as a
+ * fresh direct connection would be. */
+static LmbSocket lmb_connect_rendezvous(const char *via, const char *addr, int timeout_ms, int io_timeout_ms) {
+    char line[LMB_RV_LINE];
+    int length = snprintf(line, sizeof line, "%s%s\n", LMB_RV_CONNECT, addr);
+    if (length < 0 || (size_t)length >= sizeof line) { errno = EINVAL; return LMB_INVALID_SOCKET; }
+    LmbSocket fd = lmb_connect_raw(via, timeout_ms, io_timeout_ms);
+    if (fd == LMB_INVALID_SOCKET) return fd;
+    /* The donor answers over its own connection: allow it two more trips. */
+    if (lmb_write_full(fd, line, (size_t)length) ||
+        lmb_rv_read_line(fd, line, sizeof line, timeout_ms + 6000) || strcmp(line, "OK")) {
+        int why = errno ? errno : ECONNREFUSED;
+        lmb_socket_close(fd); errno = why == ETIMEDOUT ? ETIMEDOUT : ECONNREFUSED;
+        return LMB_INVALID_SOCKET;
+    }
+    return fd;
+}
+
+/* The household's tracker, for the rendezvous: remembered for this process
+ * and the ones it starts. A value already set by a parent stays. */
+static LMB_MAYBE_UNUSED void lmb_rv_adopt(const char *tracker) {
+    const char *set = getenv("LUMABRI_RELAY_TRACKER");
+    if ((set && *set) || !tracker || !*tracker) return;
+#ifdef _WIN32
+    (void)_putenv_s("LUMABRI_RELAY_TRACKER", tracker);
+#else
+    (void)setenv("LUMABRI_RELAY_TRACKER", tracker, 0);
+#endif
+}
+/* A household program is told its tracker on the command line (--join or
+ * --tracker) or in its settings. */
+static LMB_MAYBE_UNUSED void lmb_rv_adopt_args(int argc, char **argv) {
+    for (int i = 1; i + 1 < argc; i++)
+        if (!strcmp(argv[i], "--join") || !strcmp(argv[i], "--tracker")) { lmb_rv_adopt(argv[i + 1]); return; }
+}
+
+/* The addresses this process reached only through the rendezvous: tried
+ * that way first from then on, by every thread, so a donor behind a router
+ * costs one direct attempt's timeout and not one for each connection. */
+#define LMB_RV_KNOWN 8
+static char lmb_rv_known[LMB_RV_KNOWN][64];
+static atomic_flag lmb_rv_known_lock = ATOMIC_FLAG_INIT;
+
+static int lmb_rv_is_known(const char *addr) {
+    int found = 0;
+    while (atomic_flag_test_and_set(&lmb_rv_known_lock)) { }
+    for (int i = 0; i < LMB_RV_KNOWN && !found; i++) found = !strcmp(lmb_rv_known[i], addr);
+    atomic_flag_clear(&lmb_rv_known_lock);
+    return found;
+}
+
+static void lmb_rv_set_known(const char *addr, int known) {
+    if (strlen(addr) >= sizeof lmb_rv_known[0]) return;
+    static unsigned next;
+    while (atomic_flag_test_and_set(&lmb_rv_known_lock)) { }
+    int at = -1;
+    for (int i = 0; i < LMB_RV_KNOWN && at < 0; i++) if (!strcmp(lmb_rv_known[i], addr)) at = i;
+    if (known && at < 0) at = (int)(next++ % LMB_RV_KNOWN);   /* the oldest gives its place */
+    if (at >= 0) snprintf(lmb_rv_known[at], sizeof lmb_rv_known[at], "%s", known ? addr : "");
+    atomic_flag_clear(&lmb_rv_known_lock);
+}
+
+static LmbSocket lmb_connect_ms_io(const char *addr, int timeout_ms, int io_timeout_ms) {
+    if (!addr) { errno = lmb_connect_errno = EINVAL; return LMB_INVALID_SOCKET; }
+    const char *via = lmb_rv_tracker(addr);
+    const int relay_first = via && lmb_rv_is_known(addr);
+    int direct_errno = 0;
+    for (int attempt = 0; attempt < (via ? 2 : 1); attempt++) {
+        const int relay = via && (attempt == 0) == relay_first;
+        LmbSocket fd = relay ? lmb_connect_rendezvous(via, addr, timeout_ms, io_timeout_ms)
+                             : lmb_connect_raw(addr, timeout_ms, io_timeout_ms);
+        if (fd != LMB_INVALID_SOCKET && lmb_enc_wrap && lmb_enc_wrap(fd, 1, addr)) {
+            int why = errno; lmb_close(fd); fd = LMB_INVALID_SOCKET; errno = why;
+        }
+        if (fd != LMB_INVALID_SOCKET) {
+            if (relay && !relay_first) lmb_rv_set_known(addr, 1);
+            else if (!relay && relay_first) lmb_rv_set_known(addr, 0);   /* reachable directly now */
+            lmb_connect_errno = 0;
+            return fd;
+        }
+        if (!relay) direct_errno = errno;
+    }
+    /* What the direct attempt said: the rendezvous is the exception. */
+    errno = lmb_connect_errno = direct_errno ? direct_errno : ECONNREFUSED;
+    return LMB_INVALID_SOCKET;
 }
 
 static LmbSocket lmb_connect_ms(const char *addr, int timeout_ms) {

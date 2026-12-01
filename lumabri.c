@@ -3429,8 +3429,10 @@ static void cfg_load(Cfg *c) {
         *eq = 0;
         char *v = eq + 1, *nl = strchr(v, '\n');
         if (nl) *nl = 0;
-        if (!strcmp(line, "tracker"))
+        if (!strcmp(line, "tracker")) {
             (void)checked_printf(c->tracker, sizeof c->tracker, "%s", v);
+            lmb_rv_adopt(c->tracker);
+        }
         else if (!strcmp(line, "pubkey"))
             (void)checked_printf(c->pubkey, sizeof c->pubkey, "%s", v);
         else if (!strcmp(line, "engines"))
@@ -5699,6 +5701,7 @@ static int home_managed_retire(const char *tracker, const uint8_t allocation[32]
 #include "src/runtime/lumabri_start.h"
 
 int main(int argc, char **argv) {
+    lmb_rv_adopt_args(argc, argv);
     (void)setlocale(LC_CTYPE, "");
     g_tty = isatty(1);
     signal(SIGPIPE, SIG_IGN); /* a closed child pipe is an error, not an exit */
