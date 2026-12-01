@@ -15,6 +15,17 @@ a tag stay under Unreleased until a new tag is created.
   any of them. Measured on the real Qwen3.6 35B GGUF: a reply that used all
   250 allowed tokens now ends after 166 with `finish_reason: stop`. The engine
   is unchanged (`tools/prepare_stop_tokens.py` edits the build copy).
+- A Qwen3.6 or OLMoE range runs as the engine's chain on a CUDA card. The
+  engine's chain is written for a whole model; Lumabri's build copy bounds it
+  by the Segment's layers and leaves the lm_head out. A conversation's state
+  on the card goes back to its session before another session runs and before
+  a snapshot, a restore or a rewind; a card lost with a session's state on it
+  fails that session's requests instead of inventing a state. Measured on one
+  computer with a 24 GB card, whole model: Qwen3.6 35B Q4_K_M 21 ms per token
+  (34 ms with the expert tier, 82 ms on the CPU); OLMoE Q4_K_M 7 ms per token
+  with the same text as the CPU. OLMoE had no card path before. A Segment with
+  less than 256 MB of its RAM budget left after loading starts again on the
+  CPU (docs/HOUSEHOLD_BACKENDS.md).
 - A DeepSeek V4 GGUF range computes on its real weights in an AVX2 build. The
   pinned engine's Segment adapter opens the plain expert store, whose lookup
   reads a GGUF expert's matrices but leaves out the step the engine's other
@@ -29,6 +40,17 @@ a tag stay under Unreleased until a new tag is created.
   units, are compiled with the same CPU flags as the engine library, so a
   test compares two builds of the same arithmetic. Link recipes name the math
   library, which a recent GCC no longer supplies by inlining.
+- A CUDA runtime also starts the engine's expert tier for a Qwen3.8 range. A
+  layer whose experts are in a format the card does not compute stays on the
+  CPU instead of switching the card off for the whole range. A Segment
+  whose range fills the approved RAM budget has no room for the CUDA
+  runtime's own host memory: it now says so and starts again on the CPU by
+  itself, where before it loaded everything and then stopped over its budget. `CUDA_ARCH=portable` builds without a card present, and CI now
+  compiles and links the CUDA variant. Measured on the real Qwen3.8 GGUF,
+  layers 0 to 29: 44 ms a decode row with the card against 184 ms on the CPU,
+  with rows as close to the engine's exact reference as the CPU's own fast
+  kernels are; no whole reply was generated with the card for this model
+  (docs/HOUSEHOLD_BACKENDS.md).
 - A range is reserved for its own tensors when the layer map is known. The
   guard charged every range a proportional share of the checkpoint plus 5% of
   the whole, which assumes equal layers. In a checkpoint where one layer holds

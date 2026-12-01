@@ -665,7 +665,10 @@ def main():
                 fetches=re.findall(r'preparation block cache: (\d+) fetches',log)
                 expected=2 if '[segment-chat] backend policy=' in log else 1
                 assert fetches==['2']*expected, (donor,fetches,log)
-            assert "[segment-node] backend policy=cpu adapter_mask=0x100" in log, \
+            # The approved policy is the CPU RAM contract. A runtime built with
+            # the CUDA tier may also compute on a card, and says so.
+            assert ("[segment-node] backend policy=cpu adapter_mask=0x100" in log or
+                    "[segment-node] backend policy=cpu adapter_mask=0x300 (resident in RAM, computing on CUDA)" in log), \
                 f"{donor} did not enforce the approved CPU policy"
             edge_log = tmp / donor / ".lumabri/home/edge.log"
             if edge_log.exists():
