@@ -200,6 +200,12 @@ jobs:
           python3 tools/package_household.py --verify 'build/previous windows candidate'
           python3 -m zipfile -c build/lumabri-windows-x86_64-candidate.zip 'build/windows candidate'
           sha256sum build/lumabri-windows-x86_64-candidate.zip > build/lumabri-windows-x86_64-candidate.zip.sha256
+      - name: Pack the release archive and run Lumabri from it as a person would
+        # The same path as release.yml, so a Windows archive that cannot start
+        # or offer a first model fails here and not only on a tag.
+        run: |
+          python3 tools/release_archive.py --candidate 'build/windows candidate' --platform windows-x86_64 --version 0.0.0-dev.ci --output-dir build/release --require-clean
+          python3 tests/integration/release_archive_smoke_test.py --archive build/release/lumabri-*.zip --work-dir "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         with:
           name: lumabri-windows-x86_64-candidate
