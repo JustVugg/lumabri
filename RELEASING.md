@@ -35,9 +35,9 @@ therefore a wire-compatibility statement first and a tarball second.
    are unsigned ([release archives](docs/RELEASE_ARCHIVES.md)).
 4. Build the binaries people actually deploy:
    `make all engines chatters ENGINE=../colibri/c` on the oldest glibc you
-   intend to support, using the Colibri v1.12.1 revision pinned in CI
-   (`ce370e87d7b623d7759b52ec2007d75fc5b0e87e`), and note it in the
-   tag message — the pair is the release.
+   intend to support, using the Colibri revision pinned in CI and in
+   `release.yml` (today v2.1.0, `704a3f68184b78367a04cb5526e428dc2f90f05b`),
+   and note it in the tag message — the pair is the release.
 5. Update the server(s) you operate **first** (they are the origin and the
    tracker: everyone else's experience depends on them), donors and
    chatters at their leisure. Mixed versions are supported; a peer too old

@@ -5,6 +5,8 @@ a tag stay under Unreleased until a new tag is created.
 
 ## Unreleased
 
+## v0.9.0
+
 - The Windows page lists the models it can offer a new computer. Its gateway
   answered `/api/v1/downloads` with `not_available_on_windows_yet`, so the
   "Get a model" card of a computer without a model had nothing to show and
