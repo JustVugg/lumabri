@@ -24,6 +24,7 @@
 #include "src/runtime/lumabri_memlock.h"
 #include "build/web_assets.h"
 #include "build/download_assets.h"
+#include "src/runtime/lumabri_download.h"
 #include <shellapi.h>
 
 #define LMB_API_CHILDREN 16u
@@ -124,7 +125,10 @@ static int api_web(int fd, const LmbApiHttp *request) {
 static const char api_windows_unavailable[]="[\"model_download\",\"capacity_measurement\",\"portfolio_policy\","
     "\"elastic_policy\",\"allocation_control\",\"routing_inspection\",\"demand\",\"client_config\","
     "\"openai_anthropic_clients\",\"repeat_consent\",\"reply_recovery\",\"household_pairing\"]";
-static int api_windows_missing(const char *path) {
+static int api_windows_missing(const char *path, int reading) {
+    /* The list of downloadable models is served (api_downloads_windows); only
+     * starting or cancelling a download needs the helper Windows lacks. */
+    if (reading && !strcmp(path,"/api/v1/downloads")) return 0;
     static const char *const prefixes[]={"/api/v1/downloads","/api/v1/capacity","/api/v1/portfolio-policy",
         "/api/v1/elastic-policy","/api/v1/allocations/","/api/v1/routing/","/api/v1/demand",
         "/api/v1/client-config","/api/v1/household","/api/v1/donor/consent","/v1/"};
@@ -397,6 +401,92 @@ static int api_workspace_node(Cap *body, const LmbMachineReport *r) {
     if (!bad) bad=f->known&LMB_FACT_POWER ? api_addf(body,"{\"state\":\"declared_estimate\",\"watts\":%.3f}",
         f->power_milliwatts/1000.0) : cap_str(body,"null");
     return bad || cap_str(body,",\"energy_joules\":null}") ? -1 : 0;
+}
+/* ---- /api/v1/downloads, read only ----------------------------------------
+ * Windows has no download helper (docs/RELEASE_ARCHIVES.md). A new computer's
+ * page still lists what the built-in catalogue offers, which of it is already
+ * in the models folder and whether it fits the household's memory, and says
+ * that this computer cannot download (`downloader_available` false), so the
+ * model can be copied in or fetched by another computer of the household.
+ * The same fields as the POSIX route; no state is invented: nothing is ever
+ * downloading here. An owner catalogue file is not read on Windows. */
+static int api_downloads_attributes(const char *folder, const char *name, WIN32_FILE_ATTRIBUTE_DATA *a) {
+    char path[1400];
+    return !checked_printf(path,sizeof path,"%s\\%s",folder,name) && GetFileAttributesExA(path,GetFileExInfoStandard,a);
+}
+/* 1: in the models folder. 0: nothing with its names. -1: something else has one. */
+static int api_downloads_placed(const char *folder, const LmbDownloadModel *m) {
+    WIN32_FILE_ATTRIBUTE_DATA a; unsigned found=0, whole=0;
+    if (!m->file_count) {
+        if (!api_downloads_attributes(folder,m->id,&a)) return 0;
+        return (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(a.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ? 1 : -1;
+    }
+    for (unsigned i=0;i<m->file_count;i++)
+        if (api_downloads_attributes(folder,m->files[i].path,&a)) {
+            found++;
+            uint64_t size=((uint64_t)a.nFileSizeHigh<<32)|a.nFileSizeLow;
+            if (!(a.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)) && size==m->files[i].size) whole++;
+        }
+    return !found ? 0 : whole==m->file_count ? 1 : -1;
+}
+static unsigned api_downloads_entries(const char *folder) {
+    char pattern[1100]; WIN32_FIND_DATAA f; unsigned count=0;
+    if (checked_printf(pattern,sizeof pattern,"%s\\*",folder)) return 0;
+    HANDLE h=FindFirstFileA(pattern,&f);
+    if (h==INVALID_HANDLE_VALUE) return 0;
+    do if (f.cFileName[0]!='.' && count<1000) count++; while (FindNextFileA(h,&f));
+    FindClose(h); return count;
+}
+static void api_downloads_windows(int fd, const char *tracker) {
+    HomeSettings settings; LmbDownloadCatalogue *c=calloc(1,sizeof *c);
+    LmbMachineReport *nodes=calloc(LMB_INVENTORY_MAX,sizeof *nodes); Cap body={0};
+    char folder[512]=""; uint32_t node_count=0; uint64_t offered=0;
+    int bad=!c || !nodes || home_settings_load_windows(&settings) || checked_printf(folder,sizeof folder,"%s",settings.models);
+    SecureZeroMemory(&settings,sizeof settings);
+    int catalogue_ok=!bad && !lmb_download_catalogue_parse((const char *)lmb_download_catalogue_json,
+        sizeof lmb_download_catalogue_json-1,c);
+    DWORD attributes=bad ? INVALID_FILE_ATTRIBUTES : GetFileAttributesA(folder);
+    int folder_ok=attributes!=INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+        !(attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+    ULARGE_INTEGER free_bytes; int free_known=folder_ok && GetDiskFreeSpaceExA(folder,&free_bytes,NULL,NULL);
+    int offered_known=!bad && tracker && *tracker && !lmb_inventory_fetch(tracker,nodes,&node_count);
+    for (uint32_t i=0;offered_known && i<node_count;i++) offered+=nodes[i].ram_budget_bytes;
+    unsigned unavailable=0, listed=0;
+    for (unsigned i=0;catalogue_ok && i<c->count;i++) if (c->models[i].unavailable[0]) unavailable++;
+    if (!bad) bad=cap_str(&body,"{\"schema\":1,\"folder\":") || api_json_text(&body,folder) ||
+        api_addf(&body,",\"folder_ok\":%s,\"local_entries\":%u,\"free_bytes\":",folder_ok ? "true" : "false",
+            folder_ok ? api_downloads_entries(folder) : 0) ||
+        (free_known ? api_addf(&body,"%llu",(unsigned long long)free_bytes.QuadPart) : cap_str(&body,"null")) ||
+        cap_str(&body,",\"offered_memory_bytes\":") ||
+        (offered_known ? api_addf(&body,"%llu",(unsigned long long)offered) : cap_str(&body,"null")) ||
+        api_addf(&body,",\"memory_margin_percent\":%u,\"reserve_bytes\":%llu,\"downloader_available\":false,"
+            "\"catalogue_ok\":%s,\"catalogue\":\"built_in\",\"unavailable_hidden\":%u,\"models\":[",
+            LMB_DOWNLOAD_MEMORY_MARGIN_PERCENT,(unsigned long long)LMB_DOWNLOAD_RESERVE,
+            catalogue_ok ? "true" : "false",unavailable);
+    for (unsigned i=0;!bad && catalogue_ok && i<c->count;i++) {
+        const LmbDownloadModel *m=&c->models[i]; char page[512]="";
+        if (m->unavailable[0]) continue;
+        int placed=folder_ok ? api_downloads_placed(folder,m) : 0;
+        int fits=!offered_known ? -1 : lmb_download_memory_needed(m)<=offered;
+        if (!strncmp(c->endpoint,"https://",8)) snprintf(page,sizeof page,"%s/%s",c->endpoint,m->repo);
+        bad=api_addf(&body,"%s{\"id\":\"%s\",\"name\":",listed++ ? "," : "",m->id) || api_json_text(&body,m->name) ||
+            cap_str(&body,",\"family\":") || api_json_text(&body,m->family) ||
+            cap_str(&body,",\"repo\":") || api_json_text(&body,m->repo) ||
+            cap_str(&body,",\"revision\":") || api_json_text(&body,m->revision) ||
+            cap_str(&body,",\"commit\":null,\"summary\":") || api_json_text(&body,m->summary) ||
+            cap_str(&body,",\"licence\":") || (m->licence[0] ? api_json_text(&body,m->licence) : cap_str(&body,"null")) ||
+            cap_str(&body,",\"licence_url\":") || (m->licence_url[0] ? api_json_text(&body,m->licence_url) : cap_str(&body,"null")) ||
+            cap_str(&body,",\"page_url\":") || (page[0] ? api_json_text(&body,page) : cap_str(&body,"null")) ||
+            api_addf(&body,",\"size_bytes\":%llu,\"memory_needed_bytes\":%llu,\"memory_estimated\":true,\"fits\":%s,"
+                "\"named_files\":%u,\"state\":\"%s\",\"bytes\":%llu,\"speed_bytes_per_second\":0,\"error\":null}",
+                (unsigned long long)m->disk_bytes,(unsigned long long)lmb_download_memory_needed(m),
+                fits<0 ? "null" : fits ? "true" : "false",m->file_count,
+                placed>0 ? "present" : placed<0 ? "conflict" : "absent",
+                (unsigned long long)(placed>0 ? m->disk_bytes : 0));
+    }
+    if (!bad) bad=cap_str(&body,"],\"active\":null}\n");
+    if (bad) api_error(fd,503,"download_catalogue_unavailable"); else (void)api_response(fd,200,body.p);
+    free(c); free(nodes); free(body.p);
 }
 /* Read-only snapshot of leased machine reports and saved plans. Managed model
  * routes, demand counters and matched speed observations are not kept by the
@@ -700,7 +790,9 @@ static void api_connection_dispatch(int access_dir, unsigned port, const char *t
     LmbApiUser user;
     if (lmb_api_authorize(access_dir,request.authorization,&user)) { api_error(fd,401,"authentication_required"); return; }
     lmb_api_wipe(header,sizeof header); lmb_api_wipe(request.authorization,sizeof request.authorization);
-    if (api_windows_missing(request.path)) { api_error(fd,501,LMB_API_UNAVAILABLE); return; }
+    if (api_windows_missing(request.path,!strcmp(request.method,"GET") && !request.length)) {
+        api_error(fd,501,LMB_API_UNAVAILABLE); return;
+    }
     int permit=lmb_api_user_permit(access_dir,user.name,2);
     if (permit<0) { api_error(fd,429,"user_request_limit"); return; }
     const char *history_path="/api/v1/conversations";
@@ -723,6 +815,10 @@ static void api_connection_dispatch(int access_dir, unsigned port, const char *t
         free(body.p);
     }
     else if (reading && !strcmp(request.path,"/api/v1/models")) api_models(fd,tracker,&user);
+    else if (reading && !strcmp(request.path,"/api/v1/downloads")) {
+        if (!manager) api_error(fd,403,"management_permission_required");
+        else api_downloads_windows(fd,tracker);
+    }
     else if (reading && history) api_history(fd,access_dir,&user,&request,NULL,0);
     else if (reading && (approval || preparation || !strncmp(request.path,"/api/v1/preparation/after/",26))) {
         /* Reading a request is part of deciding it: same capability as POST. */

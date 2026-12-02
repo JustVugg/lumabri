@@ -21,7 +21,7 @@
     household_memory_unknown: "The memory offered by your computers could not be read just now. Try again in a moment.",
     insufficient_disk_space: "There is not enough free space in the models folder.",
     models_folder_unavailable: "The models folder cannot be opened. Choose a folder in Lumabri's settings.",
-    downloader_unavailable: "The download helper (lumabri-fetch) is missing or cannot run on this computer.",
+    downloader_unavailable: "This computer cannot download models: its download helper (lumabri-fetch) is missing or cannot run, and Windows has none yet. Copy the model into the models folder, or download it on another computer of the household.",
     download_catalogue_invalid: "The list of downloadable models on this computer cannot be read.",
     download_state_unavailable: "The private download record on this computer cannot be used."
   });
