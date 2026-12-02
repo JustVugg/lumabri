@@ -14,6 +14,12 @@ a tag stay under Unreleased until a new tag is created.
   direct connection fails; only the household owner must be reachable. Tested
   between a server and a laptop behind a home router: pairing, request,
   approval, weight transfer and chat, with no tunnel (docs/RENDEZVOUS.md).
+- The elastic household gate no longer requires both test donors to have
+  prepared an engine. The planner may place the two models, the reload, the
+  replica and the cold wake on one donor, as the soak gate already allows; the
+  other donor then has no engine log and the gate failed on it, intermittently
+  on macOS arm64 without OpenMP. It still requires five prepared engines with
+  owned, locked memory across the household.
 - A chat with a Qwen3.6-family or GLM model ends where the model ends its
   turn. The pinned engine's Edge adapters for these families report no end
   token, so a household chat ran to its token limit and wrote the next turn
