@@ -7,6 +7,16 @@ a tag stay under Unreleased until a new tag is created.
 
 ## v0.9.0
 
+- The Windows page lists the models it can offer a new computer. Its gateway
+  answered `/api/v1/downloads` with `not_available_on_windows_yet`, so the
+  "Get a model" card of a computer without a model had nothing to show and
+  the Windows release archive failed its first-start check. It now serves the
+  built-in catalogue, what of it is already in the models folder and whether
+  it fits the household's memory, with `downloader_available: false`: the
+  page says that this computer cannot download and that the model can be
+  copied in or downloaded on another computer. Starting or cancelling a
+  download still answers 501 on Windows. Pull requests now pack the Windows
+  release archive and start it, as a tag does.
 - A donor behind a home router can join a household over the internet without
   a VPN or forwarded ports. The donor keeps a connection of its own to the
   household's tracker; a program that cannot connect to the donor directly

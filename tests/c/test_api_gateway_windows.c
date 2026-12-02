@@ -217,14 +217,19 @@ int wmain(int argc,wchar_t **argv) {
     assert(http(port,"GET","/api/v1/models",other,NULL)==200 && !has(allocation));
 
     /* What Windows does not serve yet says so, for a signed-in user only. */
-    const char *missing[]={"/api/v1/downloads","/api/v1/capacity","/api/v1/portfolio-policy","/api/v1/elastic-policy",
+    const char *missing[]={"/api/v1/capacity","/api/v1/portfolio-policy","/api/v1/elastic-policy",
         "/api/v1/demand","/api/v1/client-config","/v1/models","/api/v1/routing/x","/api/v1/allocations/x/control",
         "/api/v1/household","/api/v1/household/pairing/x","/api/v1/donor/consent"};
-    for(unsigned i=0;i<12;i++) {
+    for(unsigned i=0;i<11;i++) {
         assert(http(port,"GET",missing[i],NULL,NULL)==401);
         assert(http(port,"GET",missing[i],token,NULL)==501 && has("not_available_on_windows_yet"));
     }
     assert(http(port,"POST","/v1/chat/completions",token,"{}")==501 && has("not_available_on_windows_yet"));
+    /* The list of downloadable models is served; downloading is not. */
+    assert(http(port,"GET","/api/v1/downloads",NULL,NULL)==401);
+    assert(http(port,"GET","/api/v1/downloads",token,NULL)==403 && has("management_permission_required"));
+    assert(http(port,"POST","/api/v1/downloads",token,"{\"action\":\"start\",\"id\":\"x\"}")==501 &&
+        has("not_available_on_windows_yet"));
     assert(http(port,"GET","/api/v1/unknown",token,NULL)==400);
 
     /* Capabilities are separate records bound to the credential. */
@@ -236,6 +241,9 @@ int wmain(int argc,wchar_t **argv) {
     snprintf(path,sizeof path,"%s\\web.manager",access);assert_private(path,0);
     assert(http(port,"GET","/api/v1/session",token,NULL)==200 && has("\"management\":true"));
     assert(http(port,"GET","/api/v1/preparation",token,NULL)==200 && has("\"operations\":[]"));
+    assert(http(port,"GET","/api/v1/downloads",token,NULL)==200 && has("\"downloader_available\":false") &&
+        has("\"catalogue_ok\":true") && has("\"catalogue\":\"built_in\"") && has("\"state\":\"absent\"") &&
+        has("\"active\":null"));
     assert(http(port,"GET","/api/v1/donor/approval",token,NULL)==200 && has("\"sharing\":false"));
     assert(http(port,"POST","/api/v1/preparation",token,
         "{\"action\":\"status\",\"operation\":\"1111111111111111111111111111111111111111111111111111111111111111\"}")==404);
