@@ -120,6 +120,10 @@ VPN routing and WSL NAT mode can still prevent direct discovery or connections;
 the helper does not reconfigure those networks. If your LAN address changes,
 use **/join** to rediscover the household rather than guessing an address.
 
+A computer behind a home router can join a household whose owner is reachable
+from the internet, with no VPN and nothing to configure on its side: see
+[docs/RENDEZVOUS.md](docs/RENDEZVOUS.md).
+
 For an advanced multi-interface setup (for example, a VPN or Tailscale), start
 the household owner with `LUMABRI_ADVERTISE=100.101.102.103 ./lumabri`, replacing
 the example with that computer's reachable IPv4 address. Use the same override

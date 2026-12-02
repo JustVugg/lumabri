@@ -4,6 +4,8 @@
 #define LUMABRI_HOME_RUNTIME_H
 #include "lumabri_home_net.h"
 #include "lumabri_runtime_probe.h"
+#define LMB_RENDEZVOUS_DONOR
+#include "src/runtime/lumabri_rendezvous.h"
 #include "src/runtime/lumabri_prepare_progress.h"
 #include "src/runtime/lumabri_memlock.h"
 
@@ -1189,6 +1191,14 @@ static int cmd_donor_inner(int argc, char **argv) {
     }
     int port, listener = home_listen(&port);
     if (listener < 0) return home_fail("Cannot open a donor port in the household range: %s. Close another sharing window and retry.", strerror(errno));
+    /* A donor behind a router cannot be connected to. It keeps a line to the
+     * tracker instead, and connections to its household ports come over it
+     * (src/protocol/lumabri_rendezvous_wire.h). A donor that can be reached
+     * directly is reached directly; the line then carries nothing. */
+    if (lmb_home_port_base() > 0 &&
+        lmb_rv_agent_start(tracker, d.ip, (unsigned)lmb_home_port_base(),
+                           (unsigned)lmb_home_port_base() + LMB_HOME_PORT_COUNT - 1))
+        fprintf(stderr, "[lumabri] the rendezvous line to the tracker could not start; this computer must be reachable directly\n");
     char own_bin[1200], addr[64], budget[32], report_log[1200];
     snprintf(own_bin, sizeof own_bin, "%s/lumabri", d.bin_dir);
     snprintf(addr, sizeof addr, "%s:%d", d.ip, port);

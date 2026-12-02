@@ -25,6 +25,9 @@ static void home_settings_load(HomeSettings *s) {
         (void)home_settings_line(s,line);
     }
     fclose(f);
+    /* Every program of this household may need the tracker's rendezvous to
+     * reach a donor behind a router. */
+    lmb_rv_adopt(s->tracker);
 }
 
 /* The saved household is authoritative when reopening the launcher. Do not

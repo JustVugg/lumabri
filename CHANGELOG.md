@@ -5,6 +5,15 @@ a tag stay under Unreleased until a new tag is created.
 
 ## Unreleased
 
+- A donor behind a home router can join a household over the internet without
+  a VPN or forwarded ports. The donor keeps a connection of its own to the
+  household's tracker; a program that cannot connect to the donor directly
+  asks the tracker, and the tracker joins the two connections. Encryption and
+  the donor's pinned identity are checked end to end, through the tracker,
+  which carries bytes it cannot read. It is automatic and only used when a
+  direct connection fails; only the household owner must be reachable. Tested
+  between a server and a laptop behind a home router: pairing, request,
+  approval, weight transfer and chat, with no tunnel (docs/RENDEZVOUS.md).
 - The elastic household gate no longer requires both test donors to have
   prepared an engine. The planner may place the two models, the reload, the
   replica and the cold wake on one donor, as the soak gate already allows; the

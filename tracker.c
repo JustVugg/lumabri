@@ -34,6 +34,8 @@
 #include "src/runtime/lumabri_tracker_history.h"
 #include "src/runtime/lumabri_tracker_state.h"
 #include "lumabri_ready.h"
+#define LMB_RENDEZVOUS_TRACKER
+#include "src/runtime/lumabri_rendezvous.h"
 
 #define MAX_PEERS  64
 #define MAX_FILES  4096
@@ -2904,6 +2906,8 @@ static void inventory_disconnect(LmbSocket fd) {
 
 static void *conn_thread(void *arg) {
     LmbSocket fd = (LmbSocket)(uintptr_t)arg;
+    /* A rendezvous for a donor behind a router: bytes carried, never read. */
+    if (lmb_rv_serve(fd)) { lmb_conn_gate_leave(&g_conn_gate); return NULL; }
     if (lmb_secure_server(fd)) { lmb_close(fd); lmb_conn_gate_leave(&g_conn_gate); return NULL; }
     Peer *ctrl = NULL;    /* set once this connection REGISTERs */
     int authed = g_token[0] ? 0 : 1;
