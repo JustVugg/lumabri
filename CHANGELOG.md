@@ -21,6 +21,15 @@ a tag stay under Unreleased until a new tag is created.
   any of them. Measured on the real Qwen3.6 35B GGUF: a reply that used all
   250 allowed tokens now ends after 166 with `finish_reason: stop`. The engine
   is unchanged (`tools/prepare_stop_tokens.py` edits the build copy).
+- Drafts no longer slow an OLMoE Segment that computes on a CUDA card. A
+  block of draft rows runs on the card in steps of up to 8 rows, the engine's
+  own limit for rows it computes with a decode step's kernels, and a
+  rolled-back session keeps its rows on the card instead of reading them down
+  and sending them up again. Measured on the real OLMoE checkpoint: steps of
+  up to 8 rows give the bytes single rows give, replies with drafts are the
+  replies without them, and they take the same time; before, a reply with
+  many rejected drafts took up to three times longer. `segment-range-probe`
+  takes a block size to compare the two (docs/DRAFTS.md).
 - A Qwen3.6 or OLMoE range runs as the engine's chain on a CUDA card. The
   engine's chain is written for a whole model; Lumabri's build copy bounds it
   by the Segment's layers and leaves the lm_head out. A conversation's state
