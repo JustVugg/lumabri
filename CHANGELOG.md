@@ -5,6 +5,8 @@ a tag stay under Unreleased until a new tag is created.
 
 ## Unreleased
 
+## v0.9.0
+
 - A donor behind a home router can join a household over the internet without
   a VPN or forwarded ports. The donor keeps a connection of its own to the
   household's tracker; a program that cannot connect to the donor directly
