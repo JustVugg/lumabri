@@ -5,6 +5,12 @@ a tag stay under Unreleased until a new tag is created.
 
 ## Unreleased
 
+- A sign-in with no model says what to do. A user token made with
+  `lumabri api user-add` only chats with models granted to it, and a person
+  who started with it on a new computer saw "No approved resident models"
+  and no way on. The page now says that `lumabri start` sets the computer up
+  and prints the owner's sign-in link; the README presents `lumabri start` as
+  the first step and user tokens as a way to let others chat.
 ## v0.9.0
 
 - The Windows page lists the models it can offer a new computer. Its gateway
