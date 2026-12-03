@@ -24,7 +24,9 @@ def main():
                "LUMABRI_KNOWN_HOSTS": temporary + "/known", "LUMABRI_ADVERTISE": "127.0.0.1",
                "LUMABRI_HOME_PORT_BASE": str(12000 + (port % 120) * 160),
                "LUMABRI_NO_DISK_PROBE": "1", "LUMABRI_RAM_RESERVE_MB": "256"}
-        for name in ("LUMABRI_ENCRYPT", "LUMABRI_TOKEN", "LUMABRI_HOME_FOREGROUND"):
+        # Whether a browser can be shown depends on these; each case sets them.
+        for name in ("LUMABRI_ENCRYPT", "LUMABRI_TOKEN", "LUMABRI_HOME_FOREGROUND",
+                     "DISPLAY", "WAYLAND_DISPLAY", "SSH_CONNECTION", "SSH_TTY"):
             env.pop(name, None)
 
         def run(*args, environment=env):
@@ -106,11 +108,31 @@ def main():
             opener.write_text('#!/bin/sh\nprintf "%s\\n" "$#" "$@" > "$HOME/opened"\n'
                               'env | grep "^LUMABRI_TOKEN=" >> "$HOME/opened"\nexit 0\n')
             opener.chmod(0o755)
-            third = run("start", environment={**env, "PATH": f"{tools}{os.pathsep}{env.get('PATH', '')}"})
+            with_opener = {**env, "PATH": f"{tools}{os.pathsep}{env.get('PATH', '')}", "DISPLAY": ":0"}
+            third = run("start", environment=with_opener)
             assert third.returncode == 0, (third.stdout, third.stderr)
             assert (home / "opened").read_text().splitlines() == ["1", link]
             assert token not in third.stdout and token not in third.stderr
+            assert "lumabri start --no-browser prints the private link" in third.stdout
             assert services()["api"]["instance"] == before["api"]["instance"]
+
+            # Over SSH, or on Linux without a display, a browser would open
+            # where nobody sees it: nothing is opened, the link is printed
+            # with the tunnel that reaches the page from the person's computer.
+            (home / "opened").unlink()
+            remote = {k: v for k, v in with_opener.items() if k != "DISPLAY"}
+            remote["SSH_CONNECTION"] = "192.0.2.5 50000 192.0.2.7 2222"
+            remote["USER"] = "someone"
+            fourth = run("start", environment=remote)
+            assert fourth.returncode == 0, (fourth.stdout, fourth.stderr)
+            assert not (home / "opened").exists(), "a browser was started over SSH"
+            assert link_of(fourth) == link
+            assert f"ssh -L {port}:127.0.0.1:{port} -p 2222 someone@192.0.2.7" in fourth.stdout, fourth.stdout
+            if platform.system() != "Darwin":
+                headless = {k: v for k, v in with_opener.items() if k != "DISPLAY"}
+                fifth = run("start", environment=headless)
+                assert fifth.returncode == 0 and not (home / "opened").exists(), (fifth.stdout, fifth.stderr)
+                assert link_of(fifth) == link and "ssh -L" not in fifth.stdout
 
             # Options are refused before anything is started or changed.
             assert run("start", "--port", "0").returncode == 2

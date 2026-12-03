@@ -70,7 +70,9 @@ To use one computer straight away, run `./lumabri start` instead (in a
 package, open `start-here.sh` on Linux or `START-HERE.command` on macOS). It
 creates this computer's household if there is none, starts sharing and the
 local web page, and opens the chat page in your browser. The page is served on
-`127.0.0.1` only. A household created this way accepts its own requests to
+`127.0.0.1` only. On a computer reached over SSH, or without a display, it
+prints the private sign-in link instead, with the `ssh -L` command that brings
+the page to the computer you are typing on; `--no-browser` always prints it. A household created this way accepts its own requests to
 load a model without asking; `lumabri consent off` makes this computer ask
 each time ([standing consent](docs/DONOR_AUTHORIZATION.md)). `--tui` opens the
 workspace below instead. If the computer
