@@ -59,10 +59,15 @@ needed. Its local runtime supports **OLMoE on CPU**; see
 lists what the Windows page does not do yet (model download, capacity and
 policy tools, OpenAI/Anthropic compatible clients).
 
-On Linux or macOS, build from source with a compatible Colibri checkout:
+On Linux or macOS, build from source beside the Colibri release Lumabri is
+tested against, **v2.1.0** (another release stops the build with a message
+that names this one):
 
 ```sh
-make household swarm_probe ENGINE=/path/to/colibri/c
+git clone https://github.com/JustVugg/lumabri.git
+cd lumabri
+git clone --branch v2.1.0 https://github.com/JustVugg/colibri.git
+make household swarm_probe ENGINE=./colibri/c
 ./lumabri
 ```
 

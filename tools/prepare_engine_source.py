@@ -7,10 +7,20 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
+
+# The Colibri release this Lumabri is built and tested against. Lumabri adapts
+# a copy of the engine's sources at named anchors; another release moves them,
+# and the build then stops deep inside a patch with a message nobody can act
+# on. --check-version stops first and says which release to use.
+SUPPORTED_VERSION = "2.1.0"
+SUPPORTED_COMMIT = "704a3f68184b78367a04cb5526e428dc2f90f05b"
+SUPPORTED_GET = (f"git clone --branch v{SUPPORTED_VERSION} https://github.com/JustVugg/colibri.git")
 
 SOURCE_SUFFIXES = {".c", ".h", ".cc", ".hh", ".cpp", ".hpp", ".cxx", ".hxx",
                    ".inc", ".cu", ".cuh", ".s", ".S", ".m", ".mm", ".metal",
@@ -168,14 +178,61 @@ def prepare(source, output):
             shutil.rmtree(stage)
 
 
+def engine_version(source):
+    """The version the engine declares in c/version.py, or None."""
+    try:
+        text = (source / "version.py").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    found = re.search(r'^__version__\s*=\s*"([^"\n]{1,32})"\s*$', text, re.M)
+    return found.group(1) if found else None
+
+
+def engine_commit(source):
+    """HEAD of the engine's own Git checkout, or None for an archive.
+
+    Only a repository whose top level is the folder holding c/ counts: an
+    archive unpacked inside some other checkout must not be judged by that
+    checkout's commit."""
+    try:
+        top = subprocess.run(["git", "-C", str(source), "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, timeout=20)
+        if top.returncode or Path(top.stdout.strip()).resolve() != source.parent.resolve():
+            return None
+        head = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"],
+                              capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    commit = head.stdout.strip()
+    return commit if not head.returncode and re.fullmatch(r"[0-9a-f]{40}", commit) else None
+
+
+def check_engine(source):
+    version, commit = engine_version(source), engine_commit(source)
+    if version == SUPPORTED_VERSION and commit in (None, SUPPORTED_COMMIT):
+        return
+    found = (f"Colibri {version}" if version else "a Colibri source without c/version.py") + \
+            (f" at commit {commit[:12]}" if commit else "")
+    raise ValueError(
+        f"{source} is {found}.\n"
+        f"This Lumabri is built and tested against Colibri v{SUPPORTED_VERSION} "
+        f"(commit {SUPPORTED_COMMIT[:12]}); other releases change the places Lumabri adapts.\n"
+        f"Get it beside Lumabri with:\n    {SUPPORTED_GET}\n"
+        f"and build with ENGINE=./colibri/c. To try this engine anyway: make ... ENGINE_CHECK=off")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--output", type=Path)
     action.add_argument("--stamp", type=Path, help="update only when source contents/names/modes change")
+    parser.add_argument("--check-version", action="store_true",
+                        help=f"refuse an engine other than Colibri v{SUPPORTED_VERSION}")
     args = parser.parse_args()
     try:
+        if args.check_version:
+            check_engine(args.source.resolve(strict=True))
         if args.stamp is not None:
             from update_build_stamp import update
             source = args.source.resolve(strict=True)
