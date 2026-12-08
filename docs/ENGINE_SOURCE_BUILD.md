@@ -7,6 +7,15 @@ Household CI and candidate packages use Colibri **v2.1.0**, commit
 builds. Lumabri never edits the source checkout; compatibility and resident
 preparation hooks are applied to its bounded build copy.
 
+The build checks it first: `tools/prepare_engine_source.py --check-version`
+reads the version the engine declares in `c/version.py` and, in a Git
+checkout of Colibri, its commit. Another release or commit stops the build
+before any patch is applied, with the command that gets v2.1.0. An archive
+without Git metadata is judged by its version alone. `make ... ENGINE_CHECK=off`
+(or `ENGINE_CHECK=off` in the environment of `tools/build_windows_segment.py`)
+skips the check, for porting Lumabri to a newer engine; the anchors then say
+what moved.
+
 This upstream release has eight paired Edge/Segment adapters. Lumabri adds its
 own [resident V4.1 adapter](DEEPSEEK_V41.md); it must not be mapped to V4.
 The parity gate checks the upstream headers, owned extension registry and exact

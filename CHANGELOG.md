@@ -5,6 +5,11 @@ a tag stay under Unreleased until a new tag is created.
 
 ## Unreleased
 
+- A build against a Colibri other than v2.1.0 stops at once and says which
+  release to use. Before, a checkout of v2.2.0 failed deep in the build with
+  `olmoe.c: local expert kernel anchors changed`. The check reads the
+  version in `c/version.py` and, in a Git checkout, the commit;
+  `ENGINE_CHECK=off` skips it. The README's build steps now clone v2.1.0.
 ## v0.9.0
 
 - The Windows page lists the models it can offer a new computer. Its gateway
