@@ -7,6 +7,7 @@ downloaded here.
 """
 import argparse
 from pathlib import Path
+import os
 import platform
 import shutil
 import subprocess
@@ -119,7 +120,8 @@ def main():
          '-lbcrypt','-ladvapi32','-o',output/'test_api_gateway_windows.exe'])
     if args.only != 'contracts':
         run([sys.executable,'-X','utf8','tools/prepare_engine_source.py','--source',
-             Path(args.engine).resolve(),'--output',source])
+             Path(args.engine).resolve(),'--output',source,
+             *([] if os.environ.get('ENGINE_CHECK')=='off' else ['--check-version'])])
         run([sys.executable,'-X','utf8','tools/prepare_resident_adapters.py','--copy',source])
         memory=root/'src/runtime/lumabri_engine_memory_override.h'
         inputs=root/'src/runtime/lumabri_engine_io_windows_override.h'

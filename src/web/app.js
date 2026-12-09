@@ -373,7 +373,10 @@ $("login-form").onsubmit = async event => {
     await refresh(); $("login").hidden = true; $("chat").hidden = false; $("composer-area").hidden = false;
     $("identity").textContent = token.split(".")[0]; $("sign-out").hidden = false; $("app").classList.add("connected");
     newConversation();
-    if (!models.length) say("No approved resident models are assigned to this token yet. Your operator can grant access to a prepared model.");
+    if (!models.length) say(management
+      ? "No model is ready yet. Get one below, or open Computers & models to prepare one."
+      : "No model is assigned to this sign-in yet. A token made with lumabri api user-add only chats with models an operator grants it. " +
+        "To set up this computer, run lumabri start on it and open the link it prints: that sign-in can get and prepare a model.");
   } catch (error) { token = ""; models = []; conversations = []; renderModels(); renderHistory(); say(error.message); }
   finally { button.disabled = false; }
 };

@@ -12,6 +12,17 @@ a tag stay under Unreleased until a new tag is created.
   opens nothing, prints the link and the `ssh -L` command that brings the
   page to the computer the person is typing on. When it does open a browser
   it says that `--no-browser` prints the link.
+- A sign-in with no model says what to do. A user token made with
+  `lumabri api user-add` only chats with models granted to it, and a person
+  who started with it on a new computer saw "No approved resident models"
+  and no way on. The page now says that `lumabri start` sets the computer up
+  and prints the owner's sign-in link; the README presents `lumabri start` as
+  the first step and user tokens as a way to let others chat.
+- A build against a Colibri other than v2.1.0 stops at once and says which
+  release to use. Before, a checkout of v2.2.0 failed deep in the build with
+  `olmoe.c: local expert kernel anchors changed`. The check reads the
+  version in `c/version.py` and, in a Git checkout, the commit;
+  `ENGINE_CHECK=off` skips it. The README's build steps now clone v2.1.0.
 ## v0.9.0
 
 - The Windows page lists the models it can offer a new computer. Its gateway

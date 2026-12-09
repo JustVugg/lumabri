@@ -1112,8 +1112,11 @@ build/segment-options: segment-options-force tools/update_build_stamp.py
 
 # Track every copied adapter/header/build input, including new upstream files,
 # deletions and preserved-mtime edits. This reads sources only, never weights.
+# ENGINE_CHECK=off builds against a Colibri other than the supported release
+# (tools/prepare_engine_source.py names it); expect anchor failures.
+ENGINE_CHECK ?= on
 build/segment-sources: segment-options-force tools/prepare_engine_source.py tools/update_build_stamp.py
-	python3 tools/prepare_engine_source.py --source '$(ENGINE)' --stamp '$@'
+	python3 tools/prepare_engine_source.py --source '$(ENGINE)' --stamp '$@' $(if $(filter off,$(ENGINE_CHECK)),,--check-version)
 
 $(HYBRID_ENGINE_DIR)/.prepared: Makefile build/segment-options build/segment-sources tools/prepare_engine_source.py $(HYBRID_PATCH_INPUTS)
 	python3 tools/prepare_engine_source.py --source '$(ENGINE)' --output '$(HYBRID_ENGINE_DIR)'

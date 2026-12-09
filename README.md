@@ -59,10 +59,15 @@ needed. Its local runtime supports **OLMoE on CPU**; see
 lists what the Windows page does not do yet (model download, capacity and
 policy tools, OpenAI/Anthropic compatible clients).
 
-On Linux or macOS, build from source with a compatible Colibri checkout:
+On Linux or macOS, build from source beside the Colibri release Lumabri is
+tested against, **v2.1.0** (another release stops the build with a message
+that names this one):
 
 ```sh
-make household swarm_probe ENGINE=/path/to/colibri/c
+git clone https://github.com/JustVugg/lumabri.git
+cd lumabri
+git clone --branch v2.1.0 https://github.com/JustVugg/colibri.git
+make household swarm_probe ENGINE=./colibri/c
 ./lumabri
 ```
 
@@ -214,18 +219,21 @@ conversation and exit.
 
 ![Lumabri's bundled browser chat, showing an example conversation](docs/images/web-chat.png)
 
-Prepared resident models are also available through the authenticated local
-API and its bundled chat page. An operator creates a user token, grants it
-specific models or allocations and runs `lumabri api start`; open the printed local URL.
-For example, after preparing a model in the TUI, run these commands on its
-requesting computer, using the same Lumabri configuration:
+The first time, use `./lumabri start` (above): it creates the household,
+starts the page and prints a sign-in link for the owner of this computer,
+who can get a model, prepare it and chat. No token needs to be created.
+
+To let **other people** chat with a model that is already prepared, give each
+of them a user token. A user token only chats with the models granted to it:
+with none granted, the page has nothing to offer. Run these commands on the
+computer that prepared the model, using the same Lumabri configuration:
 
 ```sh
 ./lumabri api list
 ./lumabri api user-add local-chat
 # Replace MODEL_ID with the ID shown by api list.
 ./lumabri api grant local-chat MODEL_ID
-./lumabri api start
+./lumabri api start   # not needed when `lumabri start` already serves the page
 ```
 
 Keep the token printed by `user-add` private and enter it on the chat page.
