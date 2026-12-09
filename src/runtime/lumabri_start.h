@@ -230,6 +230,38 @@ static int start_open_browser(const char *url) {
     return 0; /* Some openers stay in the foreground as the browser itself. */
 }
 
+/* A browser started on a computer that is reached over SSH, or that has no
+ * display, opens where nobody sees it, and the private link was then not
+ * printed. Linux needs X or Wayland; macOS's `open` would show the page on
+ * the Mac's own screen, so a Mac reached over SSH counts as remote. */
+static int start_screen_here(void) {
+    const char *ssh=getenv("SSH_CONNECTION");
+#ifdef __APPLE__
+    return !(ssh && *ssh);
+#else
+    const char *x=getenv("DISPLAY"), *w=getenv("WAYLAND_DISPLAY");
+    (void)ssh;
+    return (x && *x) || (w && *w);
+#endif
+}
+/* Over SSH the page on 127.0.0.1 is reachable from the person's own computer
+ * through a tunnel; SSH_CONNECTION names the address and port they used. */
+static void start_ssh_hint(unsigned port) {
+    const char *ssh=getenv("SSH_CONNECTION"), *user=getenv("USER");
+    char client[64], server[64]; unsigned client_port=0, server_port=0;
+    if (!ssh || sscanf(ssh,"%63s %u %63s %u",client,&client_port,server,&server_port)!=4) return;
+    for (const char *c=server; *c; c++)
+        if (!((*c>='0' && *c<='9') || (*c>='a' && *c<='f') || (*c>='A' && *c<='F') || *c=='.' || *c==':')) return;
+    if (user) for (const char *c=user; *c; c++)
+        if (!((*c>='a' && *c<='z') || (*c>='A' && *c<='Z') || (*c>='0' && *c<='9') || *c=='.' || *c=='_' || *c=='-')) { user=NULL; break; }
+    char port_option[24]="";
+    if (server_port && server_port!=22) snprintf(port_option,sizeof port_option," -p %u",server_port);
+    printf("\nThis computer is reached over SSH. On the computer you are typing on, run\n"
+           "  ssh -L %u:127.0.0.1:%u%s %s%s%s\n"
+           "keep it open, and open the link there.\n",
+        port,port,port_option,user && *user ? user : "",user && *user ? "@" : "",server);
+}
+
 static int cmd_start(int argc, char **argv) {
     int tui=0, browser=1, port_set=0; unsigned port=47380; unsigned long share_gb=0;
     for (int i=0; i<argc; i++) {
@@ -344,10 +376,14 @@ static int cmd_start(int argc, char **argv) {
                "Sign in on the page with that token, or run: lumabri api revoke " LMB_START_USER "\nand start again.\n");
     fflush(stdout);
     if (tui) { lmb_api_wipe(link,sizeof link); return cmd_home(); }
-    int opened=browser && !start_open_browser(taken ? address : link);
-    if (browser && !opened) fprintf(stderr,"\nNo browser could be opened from here.\n");
+    int screen=start_screen_here();
+    int opened=browser && screen && !start_open_browser(taken ? address : link);
+    if (browser && screen && !opened) fprintf(stderr,"\nNo browser could be opened from here.\n");
     if (!opened && !taken)
-        printf("\nOpen this private link in a browser on this computer. It signs you in; do not share it.\n  %s\n",link);
+        printf("\nOpen this private link in a browser. It signs you in; do not share it.\n  %s\n",link);
+    if (!opened) start_ssh_hint(port);
+    if (opened && !taken)
+        printf("\nThe chat page was opened in your browser. If it did not appear, lumabri start --no-browser prints the private link.\n");
     lmb_api_wipe(link,sizeof link);
     return degraded || missing ? 1 : 0;
 usage:

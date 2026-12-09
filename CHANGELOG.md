@@ -5,6 +5,13 @@ a tag stay under Unreleased until a new tag is created.
 
 ## Unreleased
 
+- `lumabri start` over SSH prints the sign-in link. It started a browser
+  on the remote computer, where nobody saw it, and then did not print the
+  private link, so the page could only be entered with a token nobody had.
+  On Linux without a display, or on any computer reached over SSH, it now
+  opens nothing, prints the link and the `ssh -L` command that brings the
+  page to the computer the person is typing on. When it does open a browser
+  it says that `--no-browser` prints the link.
 - A sign-in with no model says what to do. A user token made with
   `lumabri api user-add` only chats with models granted to it, and a person
   who started with it on a new computer saw "No approved resident models"
